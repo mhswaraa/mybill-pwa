@@ -15,15 +15,174 @@ export const getCurrentPeriod = () => {
   return `${y}-${m}`
 }
 
+export const isValidPeriod = (period) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(period || '').trim())
+
 export const formatPeriodLabel = (period) => {
   if (!period || !period.includes('-')) return period
   const [y, m] = period.split('-')
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
   ]
   const idx = parseInt(m, 10) - 1
   return months[idx] ? `${months[idx]} ${y}` : period
+}
+
+export const getFeeConfig = (settings) => {
+  const kasFee = Number(settings?.kas_fee ?? 20000)
+  const happyFee = Number(settings?.happy_fee ?? 15000)
+  const sum = kasFee + happyFee
+  const totalFee = sum > 0 ? sum : Number(settings?.monthly_fee ?? 35000)
+  return { kasFee, happyFee, totalFee }
+}
+
+export const calculateBalances = ({ settings, payments = [], expenses = [] }) => {
+  const openingKas = Number(settings?.opening_kas || 0)
+  const openingHappy = Number(settings?.opening_happy || 0)
+
+  const approved = payments.filter((p) => p.status === 'approved')
+
+  let kasIn = 0
+  let happyIn = 0
+  for (const p of approved) {
+    const k = Number(p.kas_amount || 0)
+    const h = Number(p.happy_amount || 0)
+    if (k === 0 && h === 0) {
+      kasIn += Number(p.amount || 0)
+    } else {
+      kasIn += k
+      happyIn += h
+    }
+  }
+
+  let kasOut = 0
+  let happyOut = 0
+  for (const e of expenses) {
+    const amt = Number(e.amount || 0)
+    if (e.fund_type === 'happy') happyOut += amt
+    else kasOut += amt
+  }
+
+  const kasBalance = openingKas + kasIn - kasOut
+  const happyBalance = openingHappy + happyIn - happyOut
+  const totalBalance = kasBalance + happyBalance
+
+  return {
+    openingKas,
+    openingHappy,
+    kasIn,
+    happyIn,
+    totalIn: kasIn + happyIn,
+    kasOut,
+    happyOut,
+    totalOut: kasOut + happyOut,
+    kasBalance,
+    happyBalance,
+    totalBalance,
+  }
+}
+
+export const getPeriodRange = (startPeriod, endPeriod = getCurrentPeriod()) => {
+  if (!isValidPeriod(startPeriod) || !isValidPeriod(endPeriod)) return []
+  if (startPeriod > endPeriod) return []
+
+  const [sy, sm] = startPeriod.split('-').map(Number)
+  const [ey, em] = endPeriod.split('-').map(Number)
+
+  const result = []
+  let y = sy
+  let m = sm
+  let guard = 0
+
+  while ((y < ey || (y === ey && m <= em)) && guard < 120) {
+    result.push(`${y}-${String(m).padStart(2, '0')}`)
+    m += 1
+    if (m > 12) {
+      m = 1
+      y += 1
+    }
+    guard += 1
+  }
+  return result
+}
+
+const isNextPeriod = (prev, curr) => {
+  const [py, pm] = prev.split('-').map(Number)
+  const [cy, cm] = curr.split('-').map(Number)
+  return (cy === py && cm === pm + 1) || (cy === py + 1 && pm === 12 && cm === 1)
+}
+
+export const formatPeriodRangeSummary = (periods = []) => {
+  if (!periods.length) return ''
+  const sorted = [...periods].sort()
+
+  const groups = []
+  let start = sorted[0]
+  let prev = sorted[0]
+
+  for (let i = 1; i < sorted.length; i++) {
+    if (isNextPeriod(prev, sorted[i])) {
+      prev = sorted[i]
+    } else {
+      groups.push([start, prev])
+      start = sorted[i]
+      prev = sorted[i]
+    }
+  }
+  groups.push([start, prev])
+
+  return groups
+    .map(([a, b]) => {
+      if (a === b) return formatPeriodLabel(a)
+      const [ay] = a.split('-')
+      const [by] = b.split('-')
+      if (ay === by) {
+        const startMonth = formatPeriodLabel(a).split(' ')[0]
+        return `${startMonth} - ${formatPeriodLabel(b)}`
+      }
+      return `${formatPeriodLabel(a)} - ${formatPeriodLabel(b)}`
+    })
+    .join(', ')
+}
+
+export const getMemberArrears = (member, payments = [], settings, upToPeriod = getCurrentPeriod()) => {
+  const { totalFee } = getFeeConfig(settings)
+  const rawStart = isValidPeriod(member?.join_period)
+    ? member.join_period
+    : isValidPeriod(settings?.start_period)
+    ? settings.start_period
+    : upToPeriod
+
+  const requiredPeriods = getPeriodRange(rawStart, upToPeriod)
+  const userPayments = payments.filter((p) => p.user_id === member.id && p.status !== 'rejected')
+
+  const approvedSet = new Set(
+    userPayments.filter((p) => p.status === 'approved').map((p) => p.period)
+  )
+  const pendingSet = new Set(
+    userPayments.filter((p) => p.status === 'pending').map((p) => p.period)
+  )
+
+  const unpaidPeriods = []
+  const pendingPeriods = []
+
+  for (const per of requiredPeriods) {
+    if (approvedSet.has(per)) continue
+    if (pendingSet.has(per)) {
+      pendingPeriods.push(per)
+    } else {
+      unpaidPeriods.push(per)
+    }
+  }
+
+  return {
+    startPeriod: rawStart,
+    unpaidPeriods,
+    pendingPeriods,
+    unpaidCount: unpaidPeriods.length,
+    unpaidAmount: unpaidPeriods.length * totalFee,
+    rangeLabel: formatPeriodRangeSummary(unpaidPeriods),
+  }
 }
 
 export const uploadBukti = async (file, folder = 'payments') => {

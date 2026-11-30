@@ -7,7 +7,6 @@ export default function InstallPrompt() {
   const [isIos, setIsIos] = useState(false)
 
   useEffect(() => {
-    // Jangan tampilkan jika sudah ter-install (mode standalone)
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true
@@ -54,19 +53,19 @@ export default function InstallPrompt() {
 
   return (
     <div className="fixed inset-x-0 bottom-4 z-50 flex justify-center px-4 animate-fade-up">
-      <div className="w-full max-w-md rounded-3xl bg-slate-950/95 backdrop-blur-xl text-white p-4 border border-cyan-400/30 shadow-2xl shadow-slate-950/50">
+      <div className="w-full max-w-md rounded-3xl bg-gradient-to-br from-[#032d23] via-[#06523e] to-[#0e7c61] text-white p-4 border border-white/15 shadow-2xl shadow-[#04392c]/40">
         <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center shrink-0 shadow-md shadow-indigo-500/30">
-            <Smartphone className="w-5 h-5 text-white" />
+          <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-xs flex items-center justify-center shrink-0">
+            <Smartphone className="w-5 h-5 text-emerald-200" />
           </div>
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-bold text-white">Install Aplikasi MYBILL</h4>
+              <h4 className="text-sm font-extrabold text-white">Install MYBILL</h4>
               <button
                 type="button"
                 onClick={() => setShowBanner(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition"
+                className="p-1 rounded-full text-emerald-100/70 hover:text-white hover:bg-white/10 transition"
                 title="Tutup"
               >
                 <X className="w-4 h-4" />
@@ -74,28 +73,28 @@ export default function InstallPrompt() {
             </div>
 
             {isIos ? (
-              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                Ketuk ikon <Share className="w-3.5 h-3.5 inline mx-0.5 text-cyan-300" /> lalu pilih{' '}
-                <span className="font-semibold text-white">Tambah ke Layar Utama</span>.
+              <p className="text-xs text-emerald-100/90 mt-1 leading-relaxed">
+                Ketuk ikon <Share className="w-3.5 h-3.5 inline mx-0.5 text-emerald-200" /> lalu
+                pilih <span className="font-bold text-white">Tambah ke Layar Utama</span>.
               </p>
             ) : (
               <>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  Akses lebih cepat & terima notifikasi langsung di HP Android.
+                <p className="text-xs text-emerald-100/85 mt-0.5">
+                  Akses lebih cepat dan terima notifikasi langsung di HP.
                 </p>
                 <div className="flex items-center gap-2 mt-3">
                   <button
                     type="button"
                     onClick={handleInstall}
-                    className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition"
+                    className="flex-1 py-2 px-3 rounded-full bg-white text-[#04392c] hover:bg-emerald-50 text-xs font-extrabold flex items-center justify-center gap-1.5 active:scale-95 transition"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    Install Sekarang
+                    Install
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowBanner(false)}
-                    className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-semibold transition"
+                    className="py-2 px-4 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
                   >
                     Nanti
                   </button>

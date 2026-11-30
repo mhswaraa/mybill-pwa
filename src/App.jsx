@@ -6,7 +6,7 @@ import PayTab from "./components/PayTab";
 import HistoryTab from "./components/HistoryTab";
 import AdminTab from "./components/AdminTab";
 import ChangePasswordModal from "./components/ChangePasswordModal";
-import InstallPrompt from './components/InstallPrompt'
+import InstallPrompt from "./components/InstallPrompt";
 import {
   isNotificationSupported,
   requestNotificationPermission,
@@ -27,6 +27,14 @@ import {
   Bell,
   BellRing,
 } from "lucide-react";
+
+const getGreeting = () => {
+  const hour = new Date().getHours();
+  if (hour < 11) return "Selamat Pagi,";
+  if (hour < 15) return "Selamat Siang,";
+  if (hour < 19) return "Selamat Sore,";
+  return "Selamat Malam,";
+};
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -137,11 +145,11 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-3 text-white">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/30 animate-pulse">
-          <Wallet className="w-7 h-7 text-white" />
+      <div className="min-h-screen bg-gradient-to-br from-[#032b22] via-[#064e3b] to-[#0e7c61] flex flex-col items-center justify-center gap-3 text-white">
+        <div className="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-lg animate-pulse">
+          <Wallet className="w-7 h-7 text-emerald-200" />
         </div>
-        <Loader2 className="w-5 h-5 animate-spin text-cyan-400" />
+        <Loader2 className="w-5 h-5 animate-spin text-emerald-300" />
       </div>
     );
   }
@@ -152,13 +160,13 @@ export default function App() {
         <Login />
         <InstallPrompt />
       </>
-    )
+    );
   }
 
   if (!profile) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-        <div className="max-w-sm w-full bg-white p-6 rounded-3xl border border-slate-200 shadow-sm text-center space-y-3">
+      <div className="min-h-screen bg-[#edf3f1] flex items-center justify-center p-4">
+        <div className="max-w-sm w-full bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm text-center space-y-3">
           <p className="text-base font-bold text-rose-600">
             Profil belum terdaftar
           </p>
@@ -167,7 +175,7 @@ export default function App() {
           </p>
           <button
             onClick={handleLogout}
-            className="px-5 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold"
+            className="px-5 py-2.5 rounded-full bg-[#0b6b52] text-white text-sm font-semibold"
           >
             Keluar
           </button>
@@ -196,27 +204,29 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-200/80 flex justify-center">
-      <div className="w-full max-w-md bg-[#f4f7fb] min-h-screen flex flex-col relative shadow-2xl shadow-slate-900/10">
-        {/* Header Futuristik */}
-        <header className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur-xl text-white px-5 py-4 border-b border-white/10">
+    <div className="min-h-screen bg-[#e6f0ed] flex justify-center">
+      <div className="w-full max-w-md bg-[#f7faf9] min-h-screen flex flex-col relative shadow-2xl shadow-[#04392c]/10">
+        {/* Header Minimalis Terang (Finora Style) */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl px-5 py-3.5 border-b border-slate-100">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 via-blue-500 to-cyan-400 flex items-center justify-center shadow-md shadow-indigo-500/30 shrink-0">
-                <Wallet className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#04392c] to-[#0e7c61] flex items-center justify-center shadow-sm shadow-[#0b6b52]/20 shrink-0">
+                <Wallet className="w-5 h-5 text-emerald-100" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-lg font-extrabold tracking-tight leading-tight flex items-center gap-2">
-                  MYBILL
+                <p className="text-[11px] font-medium text-slate-400 leading-tight">
+                  {getGreeting()}
+                </p>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <h1 className="text-sm font-extrabold text-slate-900 truncate leading-tight">
+                    {profile.full_name}
+                  </h1>
                   {isAdmin && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-cyan-400/15 text-cyan-300 border border-cyan-400/30">
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-[#e8f5f1] text-[#0b6b52] shrink-0">
                       Admin
                     </span>
                   )}
-                </h1>
-                <p className="text-xs text-slate-300 truncate mt-0.5">
-                  {profile.full_name} • {profile.nik}
-                </p>
+                </div>
               </div>
             </div>
 
@@ -224,10 +234,10 @@ export default function App() {
               {notifPermission !== "unsupported" && (
                 <button
                   onClick={handleEnableNotif}
-                  className={`p-2.5 rounded-xl active:scale-95 transition ${
+                  className={`p-2 rounded-xl active:scale-95 transition ${
                     notifPermission === "granted"
-                      ? "bg-emerald-500/20 text-emerald-300"
-                      : "bg-amber-500/20 text-amber-300 animate-pulse"
+                      ? "bg-[#e8f5f1] text-[#0b6b52]"
+                      : "bg-amber-50 text-amber-600 animate-pulse"
                   }`}
                   title={
                     notifPermission === "granted"
@@ -244,23 +254,23 @@ export default function App() {
               )}
               <button
                 onClick={fetchAllData}
-                className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-slate-200 transition"
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 active:scale-95 text-slate-600 transition"
                 title="Muat Ulang"
               >
                 <RefreshCw
-                  className={`w-4 h-4 ${refreshing ? "animate-spin text-cyan-300" : ""}`}
+                  className={`w-4 h-4 ${refreshing ? "animate-spin text-[#0b6b52]" : ""}`}
                 />
               </button>
               <button
                 onClick={() => setShowPassModal(true)}
-                className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-slate-200 transition"
+                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 active:scale-95 text-slate-600 transition"
                 title="Ganti Password"
               >
                 <KeyRound className="w-4 h-4" />
               </button>
               <button
                 onClick={handleLogout}
-                className="p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 active:scale-95 text-rose-300 transition"
+                className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-600 transition"
                 title="Keluar"
               >
                 <LogOut className="w-4 h-4" />
@@ -269,8 +279,8 @@ export default function App() {
           </div>
         </header>
 
-        {/* Konten Utama dengan Animasi Perpindahan Tab */}
-        <main key={activeTab} className="flex-1 p-4 pb-28 animate-fade-up">
+        {/* Konten Utama */}
+        <main key={activeTab} className="flex-1 p-4 pb-24 animate-fade-up">
           {activeTab === "home" && (
             <HomeTab
               profile={profile}
@@ -278,7 +288,12 @@ export default function App() {
               members={members}
               payments={payments}
               expenses={expenses}
+              refreshing={refreshing}
+              onRefresh={fetchAllData}
               onGoPay={() => setActiveTab("pay")}
+              onGoHistory={() => setActiveTab("history")}
+              onGoAdmin={isAdmin ? () => setActiveTab("admin") : undefined}
+              onOpenPass={() => setShowPassModal(true)}
             />
           )}
 
@@ -310,9 +325,9 @@ export default function App() {
           )}
         </main>
 
-        {/* Floating Glassmorphic Bottom Navigation */}
-        <div className="fixed bottom-3 left-0 right-0 flex justify-center px-4 z-30 pointer-events-none">
-          <nav className="pointer-events-auto w-full max-w-[416px] bg-slate-950/90 backdrop-blur-xl border border-white/10 rounded-3xl px-2 py-2 flex justify-around shadow-2xl shadow-slate-950/30">
+        {/* Bottom Navigation Putih Minimalis (Finora Style) */}
+        <div className="fixed bottom-0 left-0 right-0 flex justify-center z-30 pointer-events-none">
+          <nav className="pointer-events-auto w-full max-w-md bg-white/95 backdrop-blur-xl border-t border-slate-200/70 px-3 pt-2 pb-3 flex justify-around shadow-[0_-8px_30px_rgba(4,57,44,0.06)]">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -320,24 +335,30 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`relative flex-1 flex flex-col items-center justify-center gap-1 py-2 rounded-2xl transition-all duration-200 active:scale-95 ${
-                    active
-                      ? "bg-gradient-to-b from-indigo-500/25 to-cyan-500/15 text-white"
-                      : "text-slate-400 hover:text-slate-200"
+                  className={`relative flex-1 flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-all duration-200 active:scale-95 ${
+                    active ? "text-[#0b6b52]" : "text-slate-400 hover:text-slate-600"
                   }`}
                 >
-                  <Icon
-                    className={`w-5 h-5 transition-transform duration-200 ${
-                      active ? "scale-110 text-cyan-300 stroke-[2.3]" : ""
+                  <div
+                    className={`px-3.5 py-1 rounded-full transition-all duration-200 ${
+                      active ? "bg-[#e8f5f1]" : "bg-transparent"
                     }`}
-                  />
+                  >
+                    <Icon
+                      className={`w-5 h-5 transition-transform duration-200 ${
+                        active ? "scale-105 stroke-[2.3]" : "stroke-[1.9]"
+                      }`}
+                    />
+                  </div>
                   {item.badge > 0 && (
-                    <span className="absolute top-1.5 right-4 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm shadow-rose-500/50 animate-pulse">
+                    <span className="absolute top-1 right-5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
                       {item.badge}
                     </span>
                   )}
                   <span
-                    className={`text-xs ${active ? "font-bold text-white" : "font-medium"}`}
+                    className={`text-[11px] ${
+                      active ? "font-bold text-[#0b6b52]" : "font-medium"
+                    }`}
                   >
                     {item.label}
                   </span>
@@ -354,7 +375,9 @@ export default function App() {
             onClose={() => setShowPassModal(false)}
           />
         )}
-        
+
+        {/* Saran Install PWA */}
+        <InstallPrompt />
       </div>
     </div>
   );

@@ -40,7 +40,6 @@ export default function ChangePasswordModal({ profile, onClose }) {
 
     setLoading(true)
     try {
-      // 1. Verifikasi password lama
       const { error: verifyErr } = await supabase.auth.signInWithPassword({
         email: nikToEmail(profile.nik),
         password: oldPass,
@@ -50,7 +49,6 @@ export default function ChangePasswordModal({ profile, onClose }) {
         throw new Error('Password lama salah.')
       }
 
-      // 2. Update ke password baru
       const { error: updateErr } = await supabase.auth.updateUser({
         password: newPass,
       })
@@ -72,33 +70,31 @@ export default function ChangePasswordModal({ profile, onClose }) {
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 bg-black/60 backdrop-blur-[2px] z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-lg border border-slate-200 space-y-4"
+        className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl border border-slate-200/70 space-y-4 animate-scale-in"
       >
-        {/* Header Modal */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-[#0b6b52] text-white flex items-center justify-center">
               <KeyRound className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-800">Ganti Password</h3>
+              <h3 className="text-sm font-extrabold text-slate-900">Ganti Password</h3>
               <p className="text-[11px] text-slate-400">{profile.nik}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 transition"
+            className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -111,13 +107,13 @@ export default function ChangePasswordModal({ profile, onClose }) {
                 required
                 value={oldPass}
                 onChange={(e) => setOldPass(e.target.value)}
-                placeholder="Masukkan password saat ini"
-                className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
+                placeholder="Password saat ini"
+                className="w-full pl-10 pr-10 py-3 text-sm bg-slate-100/80 border border-transparent rounded-2xl focus:border-[#0b6b52] focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition"
               />
               <button
                 type="button"
                 onClick={() => setShowPass(!showPass)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#0b6b52]"
               >
                 {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -137,7 +133,7 @@ export default function ChangePasswordModal({ profile, onClose }) {
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
                 placeholder="Minimal 6 karakter"
-                className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
+                className="w-full pl-10 pr-4 py-3 text-sm bg-slate-100/80 border border-transparent rounded-2xl focus:border-[#0b6b52] focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition"
               />
             </div>
           </div>
@@ -155,21 +151,21 @@ export default function ChangePasswordModal({ profile, onClose }) {
                 value={confirmPass}
                 onChange={(e) => setConfirmPass(e.target.value)}
                 placeholder="Ketik ulang password baru"
-                className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900"
+                className="w-full pl-10 pr-4 py-3 text-sm bg-slate-100/80 border border-transparent rounded-2xl focus:border-[#0b6b52] focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition"
               />
             </div>
           </div>
 
           {msg.text && (
             <div
-              className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${
+              className={`p-3 rounded-2xl text-xs font-medium flex items-center gap-2 ${
                 msg.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  ? 'bg-[#e8f5f1] text-[#04392c] border border-[#c8eadc]'
                   : 'bg-rose-50 text-rose-700 border border-rose-200'
               }`}
             >
               {msg.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0b6b52]" />
               ) : (
                 <AlertCircle className="w-4 h-4 shrink-0" />
               )}
@@ -181,14 +177,14 @@ export default function ChangePasswordModal({ profile, onClose }) {
             <button
               type="button"
               onClick={onClose}
-              className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+              className="py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition disabled:opacity-60 flex items-center justify-center gap-1.5"
+              className="py-2.5 rounded-full bg-[#0b6b52] hover:bg-[#085641] text-white text-xs font-bold transition disabled:opacity-60 flex items-center justify-center gap-1.5"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan'}
             </button>
