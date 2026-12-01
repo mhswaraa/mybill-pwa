@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { formatRp, formatPeriodLabel } from '../lib/helpers'
+import { formatRp, formatPeriodLabel, isValidPeriod } from '../lib/helpers'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -13,6 +13,7 @@ import {
   Wallet,
   Receipt,
   Coins,
+  Calendar,
 } from 'lucide-react'
 
 const getCategoryIcon = (category) => {
@@ -30,11 +31,33 @@ const getCategoryIcon = (category) => {
 
 export default function HistoryTab({ members, payments, expenses, otherIncomes = [] }) {
   const [filter, setFilter] = useState('all') // all | in | out
+  const [monthFilter, setMonthFilter] = useState('') // '' = Semua Bulan | 'YYYY-MM'
   const [previewImg, setPreviewImg] = useState(null)
 
   const memberMap = Object.fromEntries(members.map((m) => [m.id, m]))
 
-  const approvedPayments = payments.filter((p) => p.status === 'approved')
+  const getPaymentMonth = (p) =>
+    isValidPeriod(p.period)
+      ? p.period
+      : String(p.updated_at || p.created_at || '').slice(0, 7)
+
+  const getOtherIncomeMonth = (inc) =>
+    String(inc.income_date || inc.created_at || '').slice(0, 7)
+
+  const getExpenseMonth = (e) =>
+    String(e.expense_date || e.created_at || '').slice(0, 7)
+
+  const approvedPayments = payments
+    .filter((p) => p.status === 'approved')
+    .filter((p) => (!monthFilter ? true : getPaymentMonth(p) === monthFilter))
+
+  const filteredOtherIncomes = otherIncomes.filter((inc) =>
+    !monthFilter ? true : getOtherIncomeMonth(inc) === monthFilter
+  )
+
+  const filteredExpenses = expenses.filter((e) =>
+    !monthFilter ? true : getExpenseMonth(e) === monthFilter
+  )
 
   let kasIn = 0
   let happyIn = 0
@@ -48,7 +71,7 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
     }
   }
 
-  for (const inc of otherIncomes) {
+  for (const inc of filteredOtherIncomes) {
     const amt = Number(inc.amount || 0)
     if (inc.fund_type === 'happy') happyIn += amt
     else kasIn += amt
@@ -57,7 +80,7 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
 
   let kasOut = 0
   let happyOut = 0
-  for (const e of expenses) {
+  for (const e of filteredExpenses) {
     const amt = Number(e.amount || 0)
     if (e.fund_type === 'happy') happyOut += amt
     else kasOut += amt
@@ -86,7 +109,7 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
     }
   })
 
-  const otherIncomeItems = otherIncomes.map((inc) => ({
+  const otherIncomeItems = filteredOtherIncomes.map((inc) => ({
     id: `other-${inc.id}`,
     type: 'in',
     kind: 'other',
@@ -102,7 +125,7 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
     imageUrl: inc.receipt_url,
   }))
 
-  const expenseItems = expenses.map((e) => ({
+  const expenseItems = filteredExpenses.map((e) => ({
     id: `out-${e.id}`,
     type: 'out',
     kind: 'expense',
@@ -122,6 +145,39 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
 
   return (
     <div className="space-y-4">
+      {/* Filter Bulan */}
+      <div className="bg-white rounded-3xl p-3.5 border border-slate-200/70 shadow-2xs flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[#e8f5f1] text-[#0b6b52] flex items-center justify-center shrink-0">
+            <Calendar className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-slate-400 leading-tight">Periode</p>
+            <p className="text-xs font-extrabold text-slate-800 truncate">
+              {monthFilter ? formatPeriodLabel(monthFilter) : 'Semua Bulan'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <input
+            type="month"
+            value={monthFilter}
+            onChange={(e) => setMonthFilter(e.target.value)}
+            className="text-xs font-semibold bg-slate-100/90 border border-slate-200/80 rounded-xl px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0b6b52]"
+          />
+          {monthFilter && (
+            <button
+              type="button"
+              onClick={() => setMonthFilter('')}
+              className="px-2.5 py-1.5 rounded-xl bg-[#e8f5f1] hover:bg-[#d7efe8] text-[#0b6b52] text-xs font-bold transition active:scale-95"
+            >
+              Semua
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Ringkasan Cepat + Rincian Pos Dana */}
       <div className="grid grid-cols-2 gap-3">
         <div className="bg-white rounded-3xl p-4 border border-slate-200/70 shadow-2xs">
@@ -177,7 +233,11 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
         {allItems.length === 0 ? (
           <div className="py-12 text-center space-y-2">
             <Receipt className="w-10 h-10 text-slate-300 mx-auto" />
-            <p className="text-sm font-medium text-slate-400">Belum ada transaksi</p>
+            <p className="text-sm font-medium text-slate-400">
+              {monthFilter
+                ? `Belum ada transaksi di ${formatPeriodLabel(monthFilter)}`
+                : 'Belum ada transaksi'}
+            </p>
           </div>
         ) : (
           allItems.map((item) => {
@@ -276,7 +336,7 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
               <img
                 src={previewImg}
                 alt="Bukti Transaksi"
-                className="w-full max-h-[70dvh] object-contain rounded-2xl bg-slate-50"
+                className="w-full max-h-[70vh] object-contain rounded-2xl bg-slate-50"
               />
             </div>
           </div>,

@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from 'react'
-import { createPortal } from 'react-dom'
-import { createClient } from '@supabase/supabase-js'
-import { supabase, nikToEmail } from '../lib/supabase'
+import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { createClient } from "@supabase/supabase-js";
+import { supabase, nikToEmail } from "../lib/supabase";
 import {
   formatRp,
   formatPeriodLabel,
@@ -10,12 +10,12 @@ import {
   getMemberFeeConfig,
   getMemberArrears,
   uploadBukti,
-} from '../lib/helpers'
+} from "../lib/helpers";
 import {
   downloadImportTemplate,
   parseImportExcel,
   exportAdminReport,
-} from '../lib/excel'
+} from "../lib/excel";
 import {
   Check,
   X,
@@ -46,19 +46,20 @@ import {
   ArrowDownLeft,
   Banknote,
   Coins,
-} from 'lucide-react'
+  Calendar,
+} from "lucide-react";
 
 const parseCustomFees = (kasStr, happyStr) => {
-  const kTrim = String(kasStr ?? '').trim()
-  const hTrim = String(happyStr ?? '').trim()
-  if (kTrim === '' && hTrim === '') {
-    return { custom_kas_fee: null, custom_happy_fee: null }
+  const kTrim = String(kasStr ?? "").trim();
+  const hTrim = String(happyStr ?? "").trim();
+  if (kTrim === "" && hTrim === "") {
+    return { custom_kas_fee: null, custom_happy_fee: null };
   }
   return {
     custom_kas_fee: Number(kTrim || 0),
     custom_happy_fee: Number(hTrim || 0),
-  }
-}
+  };
+};
 
 export default function AdminTab({
   profile,
@@ -69,188 +70,223 @@ export default function AdminTab({
   otherIncomes = [],
   onRefresh,
 }) {
-  const [subTab, setSubTab] = useState('verify') // verify | income | expense | members | settings
-  const [incomeMode, setIncomeMode] = useState('cash') // cash | other
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState({ type: '', text: '' })
-  const [previewImg, setPreviewImg] = useState(null)
-  const importInputRef = useRef(null)
+  const [subTab, setSubTab] = useState("verify"); // verify | income | expense | members | settings
+  const [incomeMode, setIncomeMode] = useState("cash"); // cash | other
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState({ type: "", text: "" });
+  const [previewImg, setPreviewImg] = useState(null);
+  const importInputRef = useRef(null);
 
   // Form Iuran Tunai (Input Admin atas nama Karyawan)
-  const [cashUserId, setCashUserId] = useState('')
-  const [cashPeriods, setCashPeriods] = useState([getCurrentPeriod()])
-  const [cashCustomMonth, setCashCustomMonth] = useState(getCurrentPeriod())
-  const [cashKas, setCashKas] = useState('')
-  const [cashHappy, setCashHappy] = useState('')
-  const [cashNote, setCashNote] = useState('Tunai • Input Admin')
+  const [cashUserId, setCashUserId] = useState("");
+  const [cashPeriods, setCashPeriods] = useState([getCurrentPeriod()]);
+  const [cashCustomMonth, setCashCustomMonth] = useState(getCurrentPeriod());
+  const [cashKas, setCashKas] = useState("");
+  const [cashHappy, setCashHappy] = useState("");
+  const [cashNote, setCashNote] = useState("Tunai • Input Admin");
 
   // Form Pemasukan Tambahan (Sisa Iuran, dll)
-  const [otherTitle, setOtherTitle] = useState('')
-  const [otherFundType, setOtherFundType] = useState('kas') // kas | happy
-  const [otherAmount, setOtherAmount] = useState('')
-  const [otherDate, setOtherDate] = useState(new Date().toISOString().slice(0, 10))
-  const [otherNote, setOtherNote] = useState('')
-  const [otherFile, setOtherFile] = useState(null)
+  const [otherTitle, setOtherTitle] = useState("");
+  const [otherFundType, setOtherFundType] = useState("kas"); // kas | happy
+  const [otherAmount, setOtherAmount] = useState("");
+  const [otherDate, setOtherDate] = useState(
+    new Date().toISOString().slice(0, 10),
+  );
+  const [otherNote, setOtherNote] = useState("");
+  const [otherFile, setOtherFile] = useState(null);
 
   // Form Pengeluaran
-  const [expTitle, setExpTitle] = useState('')
-  const [expCategory, setExpCategory] = useState('Galon')
-  const [expFundType, setExpFundType] = useState('kas') // kas | happy
-  const [expAmount, setExpAmount] = useState('')
-  const [expDate, setExpDate] = useState(new Date().toISOString().slice(0, 10))
-  const [expFile, setExpFile] = useState(null)
+  const [expTitle, setExpTitle] = useState("");
+  const [expCategory, setExpCategory] = useState("Galon");
+  const [expFundType, setExpFundType] = useState("kas"); // kas | happy
+  const [expAmount, setExpAmount] = useState("");
+  const [expDate, setExpDate] = useState(new Date().toISOString().slice(0, 10));
+  const [expFile, setExpFile] = useState(null);
+  const [expFilterMonth, setExpFilterMonth] = useState("");
 
   // Form Tambah Anggota
-  const [newNik, setNewNik] = useState('')
-  const [newName, setNewName] = useState('')
-  const [newSection, setNewSection] = useState('')
-  const [newPass, setNewPass] = useState('123456')
-  const [newRole, setNewRole] = useState('member')
-  const [newJoinPeriod, setNewJoinPeriod] = useState('')
-  const [newCustomKas, setNewCustomKas] = useState('')
-  const [newCustomHappy, setNewCustomHappy] = useState('')
+  const [newNik, setNewNik] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newSection, setNewSection] = useState("");
+  const [newPass, setNewPass] = useState("123456");
+  const [newRole, setNewRole] = useState("member");
+  const [newJoinPeriod, setNewJoinPeriod] = useState("");
+  const [newCustomKas, setNewCustomKas] = useState("");
+  const [newCustomHappy, setNewCustomHappy] = useState("");
 
   // State Modal Edit Anggota
-  const [editMember, setEditMember] = useState(null)
-  const [editNik, setEditNik] = useState('')
-  const [editName, setEditName] = useState('')
-  const [editSection, setEditSection] = useState('')
-  const [editRole, setEditRole] = useState('member')
-  const [editJoinPeriod, setEditJoinPeriod] = useState('')
-  const [editCustomKas, setEditCustomKas] = useState('')
-  const [editCustomHappy, setEditCustomHappy] = useState('')
-  const [editPass, setEditPass] = useState('')
-  const [showEditPass, setShowEditPass] = useState(false)
+  const [editMember, setEditMember] = useState(null);
+  const [editNik, setEditNik] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editSection, setEditSection] = useState("");
+  const [editRole, setEditRole] = useState("member");
+  const [editJoinPeriod, setEditJoinPeriod] = useState("");
+  const [editCustomKas, setEditCustomKas] = useState("");
+  const [editCustomHappy, setEditCustomHappy] = useState("");
+  const [editPass, setEditPass] = useState("");
+  const [showEditPass, setShowEditPass] = useState(false);
 
   // Form Pengaturan, Pembagian Kas/Happy, Saldo Awal, Bank & QRIS
-  const [deptName, setDeptName] = useState(settings?.dept_name || 'Kas Departemen')
-  const [kasFee, setKasFee] = useState(settings?.kas_fee ?? 20000)
-  const [happyFee, setHappyFee] = useState(settings?.happy_fee ?? 15000)
-  const [startPeriod, setStartPeriod] = useState(settings?.start_period || getCurrentPeriod())
-  const [openingKas, setOpeningKas] = useState(settings?.opening_kas ?? 0)
-  const [openingHappy, setOpeningHappy] = useState(settings?.opening_happy ?? 0)
-  const [dueDay, setDueDay] = useState(settings?.due_day || 5)
-  const [bankName, setBankName] = useState(settings?.bank_name || 'Bank Mandiri')
-  const [bankAccount, setBankAccount] = useState(settings?.bank_account || '')
-  const [bankHolder, setBankHolder] = useState(settings?.bank_holder || 'Bendahara')
-  const [qrisFile, setQrisFile] = useState(null)
-  const [qrisPreview, setQrisPreview] = useState('')
+  const [deptName, setDeptName] = useState(
+    settings?.dept_name || "Kas Departemen",
+  );
+  const [kasFee, setKasFee] = useState(settings?.kas_fee ?? 20000);
+  const [happyFee, setHappyFee] = useState(settings?.happy_fee ?? 15000);
+  const [startPeriod, setStartPeriod] = useState(
+    settings?.start_period || getCurrentPeriod(),
+  );
+  const [openingKas, setOpeningKas] = useState(settings?.opening_kas ?? 0);
+  const [openingHappy, setOpeningHappy] = useState(
+    settings?.opening_happy ?? 0,
+  );
+  const [dueDay, setDueDay] = useState(settings?.due_day || 5);
+  const [bankName, setBankName] = useState(
+    settings?.bank_name || "Bank Mandiri",
+  );
+  const [bankAccount, setBankAccount] = useState(settings?.bank_account || "");
+  const [bankHolder, setBankHolder] = useState(
+    settings?.bank_holder || "Bendahara",
+  );
+  const [qrisFile, setQrisFile] = useState(null);
+  const [qrisPreview, setQrisPreview] = useState("");
 
   useEffect(() => {
-    if (!settings) return
-    setDeptName(settings.dept_name || 'Kas Departemen')
-    setKasFee(settings.kas_fee ?? 20000)
-    setHappyFee(settings.happy_fee ?? 15000)
-    setStartPeriod(settings.start_period || getCurrentPeriod())
-    setOpeningKas(settings.opening_kas ?? 0)
-    setOpeningHappy(settings.opening_happy ?? 0)
-    setBankName(settings.bank_name || 'Bank Mandiri')
-    setBankAccount(settings.bank_account || '')
-    setBankHolder(settings.bank_holder || settings.bank_info || 'Bendahara')
-    setDueDay(settings.due_day || 5)
-  }, [settings])
+    if (!settings) return;
+    setDeptName(settings.dept_name || "Kas Departemen");
+    setKasFee(settings.kas_fee ?? 20000);
+    setHappyFee(settings.happy_fee ?? 15000);
+    setStartPeriod(settings.start_period || getCurrentPeriod());
+    setOpeningKas(settings.opening_kas ?? 0);
+    setOpeningHappy(settings.opening_happy ?? 0);
+    setBankName(settings.bank_name || "Bank Mandiri");
+    setBankAccount(settings.bank_account || "");
+    setBankHolder(settings.bank_holder || settings.bank_info || "Bendahara");
+    setDueDay(settings.due_day || 5);
+  }, [settings]);
 
-  const activeMembers = members.filter((m) => m.is_active !== false)
-  const memberMap = Object.fromEntries(members.map((m) => [m.id, m]))
-  const pendingPayments = payments.filter((p) => p.status === 'pending')
-  const defaultFee = getFeeConfig(settings)
-  const computedTotalFee = Number(kasFee || 0) + Number(happyFee || 0)
+  const activeMembers = members.filter((m) => m.is_active !== false);
+  const memberMap = Object.fromEntries(members.map((m) => [m.id, m]));
+  const pendingPayments = payments.filter((p) => p.status === "pending");
+  const filteredAdminExpenses = expFilterMonth
+    ? expenses.filter(
+        (e) =>
+          String(e.expense_date || e.created_at || "").slice(0, 7) ===
+          expFilterMonth,
+      )
+    : expenses;
 
-  const selectedCashMember = cashUserId ? memberMap[cashUserId] : null
+  const filteredAdminExpenseTotal = filteredAdminExpenses.reduce(
+    (sum, e) => sum + Number(e.amount || 0),
+    0,
+  );
+  const defaultFee = getFeeConfig(settings);
+  const computedTotalFee = Number(kasFee || 0) + Number(happyFee || 0);
+
+  const selectedCashMember = cashUserId ? memberMap[cashUserId] : null;
   const selectedCashArrears = selectedCashMember
-    ? getMemberArrears(selectedCashMember, payments, settings, getCurrentPeriod())
-    : null
+    ? getMemberArrears(
+        selectedCashMember,
+        payments,
+        settings,
+        getCurrentPeriod(),
+      )
+    : null;
 
   const notify = (type, text) => {
-    setMsg({ type, text })
-    setTimeout(() => setMsg({ type: '', text: '' }), 4500)
-  }
+    setMsg({ type, text });
+    setTimeout(() => setMsg({ type: "", text: "" }), 4500);
+  };
 
   // Pilih karyawan untuk input tunai -> isi tarif & bulan tunggakan otomatis
   const handleSelectCashMember = (uid) => {
-    setCashUserId(uid)
+    setCashUserId(uid);
     if (!uid) {
-      setCashPeriods([getCurrentPeriod()])
-      setCashKas('')
-      setCashHappy('')
-      return
+      setCashPeriods([getCurrentPeriod()]);
+      setCashKas("");
+      setCashHappy("");
+      return;
     }
-    const mem = memberMap[uid]
-    const fee = getMemberFeeConfig(mem, settings)
-    const arr = getMemberArrears(mem, payments, settings, getCurrentPeriod())
-    setCashKas(String(fee.kasFee))
-    setCashHappy(String(fee.happyFee))
+    const mem = memberMap[uid];
+    const fee = getMemberFeeConfig(mem, settings);
+    const arr = getMemberArrears(mem, payments, settings, getCurrentPeriod());
+    setCashKas(String(fee.kasFee));
+    setCashHappy(String(fee.happyFee));
     if (arr.unpaidPeriods.length > 0) {
-      setCashPeriods([arr.unpaidPeriods[0]])
+      setCashPeriods([arr.unpaidPeriods[0]]);
     } else {
-      setCashPeriods([getCurrentPeriod()])
+      setCashPeriods([getCurrentPeriod()]);
     }
-  }
+  };
 
   const toggleCashPeriod = (per) => {
     setCashPeriods((prev) =>
-      prev.includes(per) ? prev.filter((item) => item !== per) : [...prev, per].sort()
-    )
-  }
+      prev.includes(per)
+        ? prev.filter((item) => item !== per)
+        : [...prev, per].sort(),
+    );
+  };
 
   const addCustomCashPeriod = () => {
-    if (!cashCustomMonth) return
+    if (!cashCustomMonth) return;
     setCashPeriods((prev) =>
-      prev.includes(cashCustomMonth) ? prev : [...prev, cashCustomMonth].sort()
-    )
-  }
+      prev.includes(cashCustomMonth) ? prev : [...prev, cashCustomMonth].sort(),
+    );
+  };
 
   // 1. Verifikasi Pembayaran
   const handleVerify = async (paymentId, status) => {
-    setBusy(true)
+    setBusy(true);
     const { error } = await supabase
-      .from('payments')
+      .from("payments")
       .update({
         status,
         verified_by: profile.id,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', paymentId)
+      .eq("id", paymentId);
 
-    if (error) notify('error', error.message)
+    if (error) notify("error", error.message);
     else {
-      notify('success', status === 'approved' ? 'Pembayaran disetujui' : 'Pembayaran ditolak')
-      await onRefresh()
+      notify(
+        "success",
+        status === "approved" ? "Pembayaran disetujui" : "Pembayaran ditolak",
+      );
+      await onRefresh();
     }
-    setBusy(false)
-  }
+    setBusy(false);
+  };
 
   // 2A. Input Iuran Tunai atas nama Karyawan
   const handleAddCashPayment = async (e) => {
-    e.preventDefault()
+    e.preventDefault();
     if (!cashUserId) {
-      notify('error', 'Pilih karyawan terlebih dahulu')
-      return
+      notify("error", "Pilih karyawan terlebih dahulu");
+      return;
     }
     if (cashPeriods.length === 0) {
-      notify('error', 'Pilih minimal 1 bulan periode')
-      return
+      notify("error", "Pilih minimal 1 bulan periode");
+      return;
     }
 
-    const kVal = Number(cashKas || 0)
-    const hVal = Number(cashHappy || 0)
+    const kVal = Number(cashKas || 0);
+    const hVal = Number(cashHappy || 0);
     if (kVal + hVal < 1000) {
-      notify('error', 'Nominal minimal Rp 1.000')
-      return
+      notify("error", "Nominal minimal Rp 1.000");
+      return;
     }
 
     const existingSet = new Set(
       payments
-        .filter((p) => p.user_id === cashUserId && p.status !== 'rejected')
-        .map((p) => p.period)
-    )
-    const validPeriods = cashPeriods.filter((per) => !existingSet.has(per))
+        .filter((p) => p.user_id === cashUserId && p.status !== "rejected")
+        .map((p) => p.period),
+    );
+    const validPeriods = cashPeriods.filter((per) => !existingSet.has(per));
     if (validPeriods.length === 0) {
-      notify('error', 'Semua periode yang dipilih sudah tercatat/lunas')
-      return
+      notify("error", "Semua periode yang dipilih sudah tercatat/lunas");
+      return;
     }
 
-    setBusy(true)
+    setBusy(true);
     try {
       const rows = validPeriods.map((per) => ({
         user_id: cashUserId,
@@ -258,38 +294,41 @@ export default function AdminTab({
         amount: kVal + hVal,
         kas_amount: kVal,
         happy_amount: hVal,
-        status: 'approved',
-        note: cashNote.trim() || 'Tunai • Input Admin',
+        status: "approved",
+        note: cashNote.trim() || "Tunai • Input Admin",
         verified_by: profile.id,
-      }))
+      }));
 
-      const { error } = await supabase.from('payments').insert(rows)
-      if (error) throw error
+      const { error } = await supabase.from("payments").insert(rows);
+      if (error) throw error;
 
-      const memName = memberMap[cashUserId]?.full_name || 'Karyawan'
-      setCashUserId('')
-      setCashPeriods([getCurrentPeriod()])
-      setCashKas('')
-      setCashHappy('')
-      setCashNote('Tunai • Input Admin')
-      notify('success', `Tunai ${memName} (${validPeriods.length} bln) disimpan`)
-      await onRefresh()
+      const memName = memberMap[cashUserId]?.full_name || "Karyawan";
+      setCashUserId("");
+      setCashPeriods([getCurrentPeriod()]);
+      setCashKas("");
+      setCashHappy("");
+      setCashNote("Tunai • Input Admin");
+      notify(
+        "success",
+        `Tunai ${memName} (${validPeriods.length} bln) disimpan`,
+      );
+      await onRefresh();
     } catch (err) {
-      notify('error', err.message || 'Gagal mencatat pembayaran tunai')
+      notify("error", err.message || "Gagal mencatat pembayaran tunai");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   // 2B. Input Pemasukan Tambahan (Sisa Iuran, dll)
   const handleAddOtherIncome = async (e) => {
-    e.preventDefault()
-    setBusy(true)
+    e.preventDefault();
+    setBusy(true);
     try {
-      let receiptUrl = null
-      if (otherFile) receiptUrl = await uploadBukti(otherFile, 'incomes')
+      let receiptUrl = null;
+      if (otherFile) receiptUrl = await uploadBukti(otherFile, "incomes");
 
-      const { error } = await supabase.from('other_incomes').insert({
+      const { error } = await supabase.from("other_incomes").insert({
         title: otherTitle.trim(),
         fund_type: otherFundType,
         amount: Number(otherAmount),
@@ -297,43 +336,46 @@ export default function AdminTab({
         note: otherNote.trim() || null,
         receipt_url: receiptUrl,
         created_by: profile.id,
-      })
-      if (error) throw error
+      });
+      if (error) throw error;
 
-      setOtherTitle('')
-      setOtherAmount('')
-      setOtherNote('')
-      setOtherFile(null)
-      notify('success', 'Pemasukan tambahan dicatat')
-      await onRefresh()
+      setOtherTitle("");
+      setOtherAmount("");
+      setOtherNote("");
+      setOtherFile(null);
+      notify("success", "Pemasukan tambahan dicatat");
+      await onRefresh();
     } catch (err) {
-      notify('error', err.message || 'Gagal mencatat pemasukan tambahan')
+      notify("error", err.message || "Gagal mencatat pemasukan tambahan");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   const handleDeleteOtherIncome = async (id) => {
-    if (!confirm('Hapus catatan pemasukan ini?')) return
-    setBusy(true)
-    const { error } = await supabase.from('other_incomes').delete().eq('id', id)
-    if (error) notify('error', error.message)
+    if (!confirm("Hapus catatan pemasukan ini?")) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from("other_incomes")
+      .delete()
+      .eq("id", id);
+    if (error) notify("error", error.message);
     else {
-      notify('success', 'Pemasukan dihapus')
-      await onRefresh()
+      notify("success", "Pemasukan dihapus");
+      await onRefresh();
     }
-    setBusy(false)
-  }
+    setBusy(false);
+  };
 
   // 3. Input Pengeluaran
   const handleAddExpense = async (e) => {
-    e.preventDefault()
-    setBusy(true)
+    e.preventDefault();
+    setBusy(true);
     try {
-      let receiptUrl = null
-      if (expFile) receiptUrl = await uploadBukti(expFile, 'expenses')
+      let receiptUrl = null;
+      if (expFile) receiptUrl = await uploadBukti(expFile, "expenses");
 
-      const { error } = await supabase.from('expenses').insert({
+      const { error } = await supabase.from("expenses").insert({
         title: expTitle.trim(),
         category: expCategory,
         fund_type: expFundType,
@@ -341,59 +383,62 @@ export default function AdminTab({
         expense_date: expDate,
         receipt_url: receiptUrl,
         created_by: profile.id,
-      })
-      if (error) throw error
+      });
+      if (error) throw error;
 
-      setExpTitle('')
-      setExpAmount('')
-      setExpFile(null)
-      notify('success', 'Pengeluaran dicatat')
-      await onRefresh()
+      setExpTitle("");
+      setExpAmount("");
+      setExpFile(null);
+      notify("success", "Pengeluaran dicatat");
+      await onRefresh();
     } catch (err) {
-      notify('error', err.message || 'Gagal mencatat pengeluaran')
+      notify("error", err.message || "Gagal mencatat pengeluaran");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   const handleDeleteExpense = async (id) => {
-    if (!confirm('Hapus catatan pengeluaran ini?')) return
-    setBusy(true)
-    const { error } = await supabase.from('expenses').delete().eq('id', id)
-    if (error) notify('error', error.message)
+    if (!confirm("Hapus catatan pengeluaran ini?")) return;
+    setBusy(true);
+    const { error } = await supabase.from("expenses").delete().eq("id", id);
+    if (error) notify("error", error.message);
     else {
-      notify('success', 'Pengeluaran dihapus')
-      await onRefresh()
+      notify("success", "Pengeluaran dihapus");
+      await onRefresh();
     }
-    setBusy(false)
-  }
+    setBusy(false);
+  };
 
   // 4. Tambah & Edit Anggota
   const handleAddMember = async (e) => {
-    e.preventDefault()
+    e.preventDefault();
     if (newPass.length < 6) {
-      notify('error', 'Password minimal 6 karakter')
-      return
+      notify("error", "Password minimal 6 karakter");
+      return;
     }
-    setBusy(true)
+    setBusy(true);
     try {
       const tempSupabase = createClient(
         import.meta.env.VITE_SUPABASE_URL,
-        import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-        { auth: { persistSession: false, autoRefreshToken: false } }
-      )
+        import.meta.env.VITE_SUPABASE_ANON_KEY ||
+          import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+        { auth: { persistSession: false, autoRefreshToken: false } },
+      );
 
-      const cleanNik = newNik.trim().toUpperCase()
-      const { data: authData, error: authErr } = await tempSupabase.auth.signUp({
-        email: nikToEmail(cleanNik),
-        password: newPass,
-      })
+      const cleanNik = newNik.trim().toUpperCase();
+      const { data: authData, error: authErr } = await tempSupabase.auth.signUp(
+        {
+          email: nikToEmail(cleanNik),
+          password: newPass,
+        },
+      );
 
-      if (authErr) throw authErr
-      if (!authData.user) throw new Error('Gagal membuat akun user')
+      if (authErr) throw authErr;
+      if (!authData.user) throw new Error("Gagal membuat akun user");
 
-      const customFees = parseCustomFees(newCustomKas, newCustomHappy)
-      const { error: profErr } = await supabase.from('profiles').insert({
+      const customFees = parseCustomFees(newCustomKas, newCustomHappy);
+      const { error: profErr } = await supabase.from("profiles").insert({
         id: authData.user.id,
         nik: cleanNik,
         full_name: newName.trim(),
@@ -402,123 +447,123 @@ export default function AdminTab({
         join_period: newJoinPeriod || null,
         ...customFees,
         is_active: true,
-      })
+      });
 
-      if (profErr) throw profErr
+      if (profErr) throw profErr;
 
-      setNewNik('')
-      setNewName('')
-      setNewSection('')
-      setNewPass('123456')
-      setNewRole('member')
-      setNewJoinPeriod('')
-      setNewCustomKas('')
-      setNewCustomHappy('')
-      notify('success', `Anggota ${cleanNik} ditambahkan`)
-      await onRefresh()
+      setNewNik("");
+      setNewName("");
+      setNewSection("");
+      setNewPass("123456");
+      setNewRole("member");
+      setNewJoinPeriod("");
+      setNewCustomKas("");
+      setNewCustomHappy("");
+      notify("success", `Anggota ${cleanNik} ditambahkan`);
+      await onRefresh();
     } catch (err) {
-      notify('error', err.message || 'Gagal menambah anggota')
+      notify("error", err.message || "Gagal menambah anggota");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   const handleToggleActive = async (member) => {
-    setBusy(true)
+    setBusy(true);
     const { error } = await supabase
-      .from('profiles')
+      .from("profiles")
       .update({ is_active: !member.is_active })
-      .eq('id', member.id)
-    if (error) notify('error', error.message)
-    else await onRefresh()
-    setBusy(false)
-  }
+      .eq("id", member.id);
+    if (error) notify("error", error.message);
+    else await onRefresh();
+    setBusy(false);
+  };
 
   const openEditMember = (member) => {
-    setEditMember(member)
-    setEditNik(member.nik || '')
-    setEditName(member.full_name || '')
-    setEditSection(member.section || '')
-    setEditRole(member.role || 'member')
-    setEditJoinPeriod(member.join_period || '')
+    setEditMember(member);
+    setEditNik(member.nik || "");
+    setEditName(member.full_name || "");
+    setEditSection(member.section || "");
+    setEditRole(member.role || "member");
+    setEditJoinPeriod(member.join_period || "");
     setEditCustomKas(
       member.custom_kas_fee !== null && member.custom_kas_fee !== undefined
         ? String(member.custom_kas_fee)
-        : ''
-    )
+        : "",
+    );
     setEditCustomHappy(
       member.custom_happy_fee !== null && member.custom_happy_fee !== undefined
         ? String(member.custom_happy_fee)
-        : ''
-    )
-    setEditPass('')
-    setShowEditPass(false)
-  }
+        : "",
+    );
+    setEditPass("");
+    setShowEditPass(false);
+  };
 
   const handleUpdateMember = async (e) => {
-    e.preventDefault()
+    e.preventDefault();
     if (editPass.trim() && editPass.trim().length < 6) {
-      notify('error', 'Password baru minimal 6 karakter')
-      return
+      notify("error", "Password baru minimal 6 karakter");
+      return;
     }
 
-    setBusy(true)
+    setBusy(true);
     try {
-      const { error } = await supabase.rpc('admin_update_member', {
+      const { error } = await supabase.rpc("admin_update_member", {
         target_user_id: editMember.id,
         new_nik: editNik.trim().toUpperCase(),
         new_name: editName.trim(),
         new_role: editRole,
         new_password: editPass.trim() || null,
-      })
+      });
 
-      if (error) throw error
+      if (error) throw error;
 
-      const customFees = parseCustomFees(editCustomKas, editCustomHappy)
+      const customFees = parseCustomFees(editCustomKas, editCustomHappy);
       const { error: extraErr } = await supabase
-        .from('profiles')
+        .from("profiles")
         .update({
           section: editSection.trim() || null,
           join_period: editJoinPeriod || null,
           ...customFees,
         })
-        .eq('id', editMember.id)
+        .eq("id", editMember.id);
 
-      if (extraErr) throw extraErr
+      if (extraErr) throw extraErr;
 
-      setEditMember(null)
-      notify('success', `Data ${editNik.trim().toUpperCase()} diperbarui`)
-      await onRefresh()
+      setEditMember(null);
+      notify("success", `Data ${editNik.trim().toUpperCase()} diperbarui`);
+      await onRefresh();
     } catch (err) {
-      notify('error', err.message || 'Gagal memperbarui anggota')
+      notify("error", err.message || "Gagal memperbarui anggota");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   // 5. Simpan Pengaturan, Tarif Default, Saldo Awal, Rekening & QRIS
   const handleQrisPick = (e) => {
-    const f = e.target.files?.[0]
-    if (!f) return
-    setQrisFile(f)
-    setQrisPreview(URL.createObjectURL(f))
-  }
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setQrisFile(f);
+    setQrisPreview(URL.createObjectURL(f));
+  };
 
   const handleSaveSettings = async (e) => {
-    e.preventDefault()
-    const totalWajib = Number(kasFee || 0) + Number(happyFee || 0)
+    e.preventDefault();
+    const totalWajib = Number(kasFee || 0) + Number(happyFee || 0);
     if (totalWajib < 1000) {
-      notify('error', 'Total iuran minimal Rp 1.000')
-      return
+      notify("error", "Total iuran minimal Rp 1.000");
+      return;
     }
 
-    setBusy(true)
+    setBusy(true);
     try {
-      let qrisUrl = settings?.qris_url || null
-      if (qrisFile) qrisUrl = await uploadBukti(qrisFile, 'qris')
+      let qrisUrl = settings?.qris_url || null;
+      if (qrisFile) qrisUrl = await uploadBukti(qrisFile, "qris");
 
       const { error } = await supabase
-        .from('app_settings')
+        .from("app_settings")
         .update({
           dept_name: deptName.trim(),
           kas_fee: Number(kasFee || 0),
@@ -534,37 +579,43 @@ export default function AdminTab({
           qris_url: qrisUrl,
           due_day: Number(dueDay),
         })
-        .eq('id', 1)
+        .eq("id", 1);
 
-      if (error) throw error
+      if (error) throw error;
 
-      setQrisFile(null)
-      setQrisPreview('')
-      notify('success', 'Pengaturan tersimpan')
-      await onRefresh()
+      setQrisFile(null);
+      setQrisPreview("");
+      notify("success", "Pengaturan tersimpan");
+      await onRefresh();
     } catch (err) {
-      notify('error', err.message || 'Gagal menyimpan pengaturan')
+      notify("error", err.message || "Gagal menyimpan pengaturan");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   // 6. Import & Export Excel
   const handleExportExcel = () => {
     try {
-      exportAdminReport({ settings, members, payments, expenses, otherIncomes })
-      notify('success', 'Laporan Excel diunduh')
+      exportAdminReport({
+        settings,
+        members,
+        payments,
+        expenses,
+        otherIncomes,
+      });
+      notify("success", "Laporan Excel diunduh");
     } catch (err) {
-      notify('error', err.message || 'Gagal export Excel')
+      notify("error", err.message || "Gagal export Excel");
     }
-  }
+  };
 
   const handleImportExcel = async (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    e.target.value = ''
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
 
-    setBusy(true)
+    setBusy(true);
     try {
       const {
         paymentsToInsert,
@@ -578,139 +629,152 @@ export default function AdminTab({
         payments,
         settings,
         adminId: profile.id,
-      })
+      });
 
       if (
         paymentsToInsert.length === 0 &&
         otherIncomesToInsert.length === 0 &&
         expensesToInsert.length === 0
       ) {
-        if (errors.length > 0) throw new Error(errors[0])
+        if (errors.length > 0) throw new Error(errors[0]);
         notify(
-          'error',
+          "error",
           skippedDuplicates > 0
             ? `Semua data (${skippedDuplicates}) sudah ada di database`
-            : 'Tidak ada data valid di sheet Pemasukan/Pemasukan Lain/Pengeluaran'
-        )
-        setBusy(false)
-        return
+            : "Tidak ada data valid di sheet Pemasukan/Pemasukan Lain/Pengeluaran",
+        );
+        setBusy(false);
+        return;
       }
 
       if (paymentsToInsert.length > 0) {
-        const { error: payErr } = await supabase.from('payments').insert(paymentsToInsert)
-        if (payErr) throw payErr
+        const { error: payErr } = await supabase
+          .from("payments")
+          .insert(paymentsToInsert);
+        if (payErr) throw payErr;
       }
 
       if (otherIncomesToInsert.length > 0) {
         const { error: otherErr } = await supabase
-          .from('other_incomes')
-          .insert(otherIncomesToInsert)
-        if (otherErr) throw otherErr
+          .from("other_incomes")
+          .insert(otherIncomesToInsert);
+        if (otherErr) throw otherErr;
       }
 
       if (expensesToInsert.length > 0) {
-        const { error: expErr } = await supabase.from('expenses').insert(expensesToInsert)
-        if (expErr) throw expErr
+        const { error: expErr } = await supabase
+          .from("expenses")
+          .insert(expensesToInsert);
+        if (expErr) throw expErr;
       }
 
-      const parts = []
-      if (paymentsToInsert.length > 0) parts.push(`${paymentsToInsert.length} iuran`)
-      if (otherIncomesToInsert.length > 0) parts.push(`${otherIncomesToInsert.length} masuk lain`)
-      if (expensesToInsert.length > 0) parts.push(`${expensesToInsert.length} keluar`)
-      if (skippedDuplicates > 0) parts.push(`${skippedDuplicates} duplikat dilewati`)
-      if (errors.length > 0) parts.push(`${errors.length} baris dilewati`)
+      const parts = [];
+      if (paymentsToInsert.length > 0)
+        parts.push(`${paymentsToInsert.length} iuran`);
+      if (otherIncomesToInsert.length > 0)
+        parts.push(`${otherIncomesToInsert.length} masuk lain`);
+      if (expensesToInsert.length > 0)
+        parts.push(`${expensesToInsert.length} keluar`);
+      if (skippedDuplicates > 0)
+        parts.push(`${skippedDuplicates} duplikat dilewati`);
+      if (errors.length > 0) parts.push(`${errors.length} baris dilewati`);
 
-      notify('success', `Import berhasil: ${parts.join(', ')}`)
-      await onRefresh()
+      notify("success", `Import berhasil: ${parts.join(", ")}`);
+      await onRefresh();
     } catch (err) {
-      notify('error', err.message || 'Gagal import file Excel')
+      notify("error", err.message || "Gagal import file Excel");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   const handleShareWaReminder = () => {
-    const currentPeriod = getCurrentPeriod()
+    const currentPeriod = getCurrentPeriod();
     const unpaidList = activeMembers
       .map((m) => ({
         member: m,
         arrears: getMemberArrears(m, payments, settings, currentPeriod),
       }))
-      .filter((item) => item.arrears.unpaidCount > 0)
+      .filter((item) => item.arrears.unpaidCount > 0);
 
     const listText =
       unpaidList.length > 0
         ? unpaidList
             .map(
               (item, i) =>
-                `${i + 1}. ${item.member.full_name} — ${item.arrears.unpaidCount} bln (${item.arrears.rangeLabel}) • ${formatRp(item.arrears.unpaidAmount)}`
+                `${i + 1}. ${item.member.full_name} — ${item.arrears.unpaidCount} bln (${item.arrears.rangeLabel}) • ${formatRp(item.arrears.unpaidAmount)}`,
             )
-            .join('\n')
-        : 'Semua anggota sudah lunas.'
+            .join("\n")
+        : "Semua anggota sudah lunas.";
 
     const text =
-      `*Pengingat Kas ${settings?.dept_name || 'Departemen'}*\n` +
+      `*Pengingat Kas ${settings?.dept_name || "Departemen"}*\n` +
       `Periode s/d: ${formatPeriodLabel(currentPeriod)} (Jatuh tempo tgl ${dueDay})\n\n` +
       `Daftar Tunggakan (${unpaidList.length} orang):\n${listText}\n\n` +
-      `Silakan bayar dan upload bukti di aplikasi MYBILL.`
+      `Silakan bayar dan upload bukti di aplikasi MYBILL.`;
 
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank')
-  }
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+  };
 
-  const handleSendPush = async (target = 'unpaid') => {
-    setBusy(true)
+  const handleSendPush = async (target = "unpaid") => {
+    setBusy(true);
     try {
-      const { data, error } = await supabase.functions.invoke('send-push', {
+      const { data, error } = await supabase.functions.invoke("send-push", {
         body: { target },
-      })
+      });
       if (error) {
-        let detail = error.message
+        let detail = error.message;
         if (error.context) {
-          const errBody = await error.context.json().catch(() => null)
+          const errBody = await error.context.json().catch(() => null);
           if (errBody?.error || errBody?.message) {
-            detail = errBody.error || errBody.message
+            detail = errBody.error || errBody.message;
           }
         }
-        throw new Error(detail)
+        throw new Error(detail);
       }
-      if (data?.error) throw new Error(data.error)
-      notify('success', data?.message || 'Push notifikasi terkirim')
+      if (data?.error) throw new Error(data.error);
+      notify("success", data?.message || "Push notifikasi terkirim");
     } catch (err) {
-      notify('error', err.message || 'Gagal mengirim push notifikasi')
+      notify("error", err.message || "Gagal mengirim push notifikasi");
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
-  }
+  };
 
   const subTabs = [
-    { id: 'verify', label: 'Cek', icon: ClipboardCheck, count: pendingPayments.length },
-    { id: 'income', label: 'Masuk', icon: ArrowDownLeft },
-    { id: 'expense', label: 'Keluar', icon: Receipt },
-    { id: 'members', label: 'Anggota', icon: Users },
-    { id: 'settings', label: 'Atur', icon: Settings },
-  ]
+    {
+      id: "verify",
+      label: "Cek",
+      icon: ClipboardCheck,
+      count: pendingPayments.length,
+    },
+    { id: "income", label: "Masuk", icon: ArrowDownLeft },
+    { id: "expense", label: "Keluar", icon: Receipt },
+    { id: "members", label: "Anggota", icon: Users },
+    { id: "settings", label: "Atur", icon: Settings },
+  ];
 
   const inputClass =
-    'w-full px-4 py-3 text-sm font-medium bg-slate-100/80 border border-transparent rounded-2xl focus:border-[#0b6b52] focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition'
+    "w-full px-4 py-3 text-sm font-medium bg-slate-100/80 border border-transparent rounded-2xl focus:border-[#0b6b52] focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition";
 
-  const cashPerMonthTotal = Number(cashKas || 0) + Number(cashHappy || 0)
-  const cashGrandTotal = cashPerMonthTotal * cashPeriods.length
+  const cashPerMonthTotal = Number(cashKas || 0) + Number(cashHappy || 0);
+  const cashGrandTotal = cashPerMonthTotal * cashPeriods.length;
 
   return (
     <div className="space-y-4">
       {/* Sub-Navigasi Admin (5 Tab Ringkas) */}
       <div className="grid grid-cols-5 gap-1 bg-slate-100/90 p-1.5 rounded-3xl">
         {subTabs.map((t) => {
-          const Icon = t.icon
-          const active = subTab === t.id
+          const Icon = t.icon;
+          const active = subTab === t.id;
           return (
             <button
               key={t.id}
               onClick={() => setSubTab(t.id)}
               className={`relative py-2 rounded-2xl flex flex-col items-center gap-0.5 text-[10px] font-bold transition-all ${
                 active
-                  ? 'bg-[#0b6b52] text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? "bg-[#0b6b52] text-white shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -718,26 +782,28 @@ export default function AdminTab({
               {t.count > 0 && (
                 <span
                   className={`absolute top-1 right-1.5 min-w-4 h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center ${
-                    active ? 'bg-white text-[#0b6b52]' : 'bg-rose-500 text-white'
+                    active
+                      ? "bg-white text-[#0b6b52]"
+                      : "bg-rose-500 text-white"
                   }`}
                 >
                   {t.count}
                 </span>
               )}
             </button>
-          )
+          );
         })}
       </div>
 
       {msg.text && (
         <div
           className={`p-3 rounded-2xl text-xs font-medium flex items-center gap-2 animate-fade-up ${
-            msg.type === 'success'
-              ? 'bg-[#e8f5f1] text-[#04392c] border border-[#c8eadc]'
-              : 'bg-rose-50 text-rose-700 border border-rose-200'
+            msg.type === "success"
+              ? "bg-[#e8f5f1] text-[#04392c] border border-[#c8eadc]"
+              : "bg-rose-50 text-rose-700 border border-rose-200"
           }`}
         >
-          {msg.type === 'success' ? (
+          {msg.type === "success" ? (
             <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0b6b52]" />
           ) : (
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -747,7 +813,7 @@ export default function AdminTab({
       )}
 
       {/* SUB-TAB 1: VERIFIKASI */}
-      {subTab === 'verify' && (
+      {subTab === "verify" && (
         <div className="space-y-3 animate-fade-up">
           {pendingPayments.length === 0 ? (
             <div className="bg-white rounded-3xl p-8 border border-slate-200/70 text-center space-y-2 shadow-2xs">
@@ -760,9 +826,9 @@ export default function AdminTab({
             </div>
           ) : (
             pendingPayments.map((p) => {
-              const user = memberMap[p.user_id]
-              const k = Number(p.kas_amount || 0)
-              const h = Number(p.happy_amount || 0)
+              const user = memberMap[p.user_id];
+              const k = Number(p.kas_amount || 0);
+              const h = Number(p.happy_amount || 0);
               return (
                 <div
                   key={p.id}
@@ -771,11 +837,11 @@ export default function AdminTab({
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-2xl bg-[#e8f5f1] text-[#0b6b52] text-xs font-extrabold flex items-center justify-center shrink-0">
-                        {(user?.full_name || 'AN').slice(0, 2).toUpperCase()}
+                        {(user?.full_name || "AN").slice(0, 2).toUpperCase()}
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-bold text-slate-900 truncate">
-                          {user?.full_name || 'Anggota'}
+                          {user?.full_name || "Anggota"}
                         </p>
                         <p className="text-[11px] text-slate-500">
                           {user?.nik} • {formatPeriodLabel(p.period)}
@@ -785,7 +851,11 @@ export default function AdminTab({
                             Kas {formatRp(k)} • Happy {formatRp(h)}
                           </p>
                         )}
-                        {p.note && <p className="text-[11px] text-slate-400 mt-0.5">{p.note}</p>}
+                        {p.note && (
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {p.note}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <p className="text-sm font-extrabold text-[#0b6b52] shrink-0">
@@ -806,38 +876,38 @@ export default function AdminTab({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       disabled={busy}
-                      onClick={() => handleVerify(p.id, 'rejected')}
+                      onClick={() => handleVerify(p.id, "rejected")}
                       className="py-2.5 rounded-full bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95"
                     >
                       <X className="w-4 h-4" /> Tolak
                     </button>
                     <button
                       disabled={busy}
-                      onClick={() => handleVerify(p.id, 'approved')}
+                      onClick={() => handleVerify(p.id, "approved")}
                       className="py-2.5 rounded-full bg-[#0b6b52] text-white hover:bg-[#085641] text-xs font-bold flex items-center justify-center gap-1 transition active:scale-95 shadow-xs"
                     >
                       <Check className="w-4 h-4" /> Approve
                     </button>
                   </div>
                 </div>
-              )
+              );
             })
           )}
         </div>
       )}
 
       {/* SUB-TAB 2: PEMASUKAN (IURAN TUNAI & PEMASUKAN TAMBAHAN) */}
-      {subTab === 'income' && (
+      {subTab === "income" && (
         <div className="space-y-4 animate-fade-up">
           {/* Switch Mode Pemasukan */}
           <div className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-full">
             <button
               type="button"
-              onClick={() => setIncomeMode('cash')}
+              onClick={() => setIncomeMode("cash")}
               className={`py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                incomeMode === 'cash'
-                  ? 'bg-[#0b6b52] text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
+                incomeMode === "cash"
+                  ? "bg-[#0b6b52] text-white shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
               }`}
             >
               <Banknote className="w-3.5 h-3.5" />
@@ -845,11 +915,11 @@ export default function AdminTab({
             </button>
             <button
               type="button"
-              onClick={() => setIncomeMode('other')}
+              onClick={() => setIncomeMode("other")}
               className={`py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition ${
-                incomeMode === 'other'
-                  ? 'bg-[#0b6b52] text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
+                incomeMode === "other"
+                  ? "bg-[#0b6b52] text-white shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
               }`}
             >
               <Coins className="w-3.5 h-3.5" />
@@ -857,7 +927,7 @@ export default function AdminTab({
             </button>
           </div>
 
-          {incomeMode === 'cash' ? (
+          {incomeMode === "cash" ? (
             <form
               onSubmit={handleAddCashPayment}
               className="bg-white rounded-3xl p-5 border border-slate-200/70 shadow-2xs space-y-3.5"
@@ -881,44 +951,47 @@ export default function AdminTab({
                 >
                   <option value="">-- Pilih Karyawan --</option>
                   {activeMembers.map((m) => {
-                    const fee = getMemberFeeConfig(m, settings)
+                    const fee = getMemberFeeConfig(m, settings);
                     return (
                       <option key={m.id} value={m.id}>
                         {m.full_name} ({m.nik}
-                        {m.section ? ` • ${m.section}` : ''} • {formatRp(fee.totalFee)})
+                        {m.section ? ` • ${m.section}` : ""} •{" "}
+                        {formatRp(fee.totalFee)})
                       </option>
-                    )
+                    );
                   })}
                 </select>
               </div>
 
               {/* Chip Bulan Tunggakan Otomatis */}
-              {selectedCashArrears && selectedCashArrears.unpaidPeriods.length > 0 && (
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-600">
-                    Pilih Bulan Tunggakan ({selectedCashArrears.unpaidPeriods.length} bln)
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {selectedCashArrears.unpaidPeriods.map((per) => {
-                      const active = cashPeriods.includes(per)
-                      return (
-                        <button
-                          key={per}
-                          type="button"
-                          onClick={() => toggleCashPeriod(per)}
-                          className={`px-3 py-1.5 rounded-full text-xs font-bold transition active:scale-95 ${
-                            active
-                              ? 'bg-[#0b6b52] text-white shadow-xs'
-                              : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
-                          }`}
-                        >
-                          {formatPeriodLabel(per)}
-                        </button>
-                      )
-                    })}
+              {selectedCashArrears &&
+                selectedCashArrears.unpaidPeriods.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-600">
+                      Pilih Bulan Tunggakan (
+                      {selectedCashArrears.unpaidPeriods.length} bln)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedCashArrears.unpaidPeriods.map((per) => {
+                        const active = cashPeriods.includes(per);
+                        return (
+                          <button
+                            key={per}
+                            type="button"
+                            onClick={() => toggleCashPeriod(per)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-bold transition active:scale-95 ${
+                              active
+                                ? "bg-[#0b6b52] text-white shadow-xs"
+                                : "bg-rose-50 text-rose-600 hover:bg-rose-100"
+                            }`}
+                          >
+                            {formatPeriodLabel(per)}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
 
               {/* Tambah Periode Manual (misal bayar di muka) */}
               <div>
@@ -1016,7 +1089,11 @@ export default function AdminTab({
                 disabled={busy}
                 className="w-full py-3 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#0b6b52]/20 hover:opacity-95 active:scale-[0.98] transition"
               >
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan Tunai'}
+                {busy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  "Simpan Tunai"
+                )}
               </button>
             </form>
           ) : (
@@ -1036,22 +1113,22 @@ export default function AdminTab({
                 <div className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-full">
                   <button
                     type="button"
-                    onClick={() => setOtherFundType('kas')}
+                    onClick={() => setOtherFundType("kas")}
                     className={`py-2 rounded-full text-xs font-bold transition ${
-                      otherFundType === 'kas'
-                        ? 'bg-[#0b6b52] text-white shadow-xs'
-                        : 'text-slate-500 hover:text-slate-800'
+                      otherFundType === "kas"
+                        ? "bg-[#0b6b52] text-white shadow-xs"
+                        : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
                     Masuk Kas
                   </button>
                   <button
                     type="button"
-                    onClick={() => setOtherFundType('happy')}
+                    onClick={() => setOtherFundType("happy")}
                     className={`py-2 rounded-full text-xs font-bold transition ${
-                      otherFundType === 'happy'
-                        ? 'bg-[#0b6b52] text-white shadow-xs'
-                        : 'text-slate-500 hover:text-slate-800'
+                      otherFundType === "happy"
+                        ? "bg-[#0b6b52] text-white shadow-xs"
+                        : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
                     Dana Happy
@@ -1096,7 +1173,7 @@ export default function AdminTab({
 
                 <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-200 rounded-2xl py-3.5 text-xs font-bold text-slate-600 cursor-pointer hover:bg-[#f7faf9] hover:border-[#0b6b52]/50 transition">
                   <Upload className="w-4 h-4 text-[#0b6b52]" />
-                  {otherFile ? otherFile.name : 'Upload Bukti (Opsional)'}
+                  {otherFile ? otherFile.name : "Upload Bukti (Opsional)"}
                   <input
                     type="file"
                     accept="image/*"
@@ -1110,7 +1187,11 @@ export default function AdminTab({
                   disabled={busy}
                   className="w-full py-3 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#0b6b52]/20 hover:opacity-95 active:scale-[0.98] transition"
                 >
-                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan'}
+                  {busy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    "Simpan"
+                  )}
                 </button>
               </form>
 
@@ -1123,20 +1204,22 @@ export default function AdminTab({
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <p className="text-sm font-bold text-slate-800 truncate">{inc.title}</p>
+                          <p className="text-sm font-bold text-slate-800 truncate">
+                            {inc.title}
+                          </p>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                              inc.fund_type === 'happy'
-                                ? 'bg-amber-100/80 text-amber-700'
-                                : 'bg-[#e8f5f1] text-[#0b6b52]'
+                              inc.fund_type === "happy"
+                                ? "bg-amber-100/80 text-amber-700"
+                                : "bg-[#e8f5f1] text-[#0b6b52]"
                             }`}
                           >
-                            {inc.fund_type === 'happy' ? 'Happy' : 'Kas'}
+                            {inc.fund_type === "happy" ? "Happy" : "Kas"}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400">
                           {inc.income_date}
-                          {inc.note ? ` • ${inc.note}` : ''}
+                          {inc.note ? ` • ${inc.note}` : ""}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -1161,7 +1244,7 @@ export default function AdminTab({
       )}
 
       {/* SUB-TAB 3: PENGELUARAN */}
-      {subTab === 'expense' && (
+      {subTab === "expense" && (
         <div className="space-y-4 animate-fade-up">
           <form
             onSubmit={handleAddExpense}
@@ -1178,22 +1261,22 @@ export default function AdminTab({
             <div className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-full">
               <button
                 type="button"
-                onClick={() => setExpFundType('kas')}
+                onClick={() => setExpFundType("kas")}
                 className={`py-2 rounded-full text-xs font-bold transition ${
-                  expFundType === 'kas'
-                    ? 'bg-[#0b6b52] text-white shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
+                  expFundType === "kas"
+                    ? "bg-[#0b6b52] text-white shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 Sumber Kas
               </button>
               <button
                 type="button"
-                onClick={() => setExpFundType('happy')}
+                onClick={() => setExpFundType("happy")}
                 className={`py-2 rounded-full text-xs font-bold transition ${
-                  expFundType === 'happy'
-                    ? 'bg-[#0b6b52] text-white shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
+                  expFundType === "happy"
+                    ? "bg-[#0b6b52] text-white shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 Dana Happy
@@ -1238,7 +1321,7 @@ export default function AdminTab({
             />
             <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-200 rounded-2xl py-3.5 text-xs font-bold text-slate-600 cursor-pointer hover:bg-[#f7faf9] hover:border-[#0b6b52]/50 transition">
               <Upload className="w-4 h-4 text-[#0b6b52]" />
-              {expFile ? expFile.name : 'Upload Nota (Opsional)'}
+              {expFile ? expFile.name : "Upload Nota (Opsional)"}
               <input
                 type="file"
                 accept="image/*"
@@ -1251,51 +1334,103 @@ export default function AdminTab({
               disabled={busy}
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#0b6b52]/20 hover:opacity-95 active:scale-[0.98] transition"
             >
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan'}
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : "Simpan"}
             </button>
           </form>
 
-          <div className="bg-white rounded-3xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-2xs">
-            {expenses.slice(0, 12).map((e) => (
-              <div
-                key={e.id}
-                className="p-4 flex items-center justify-between gap-2 hover:bg-[#f7faf9] transition"
-              >
+          {/* Riwayat Pengeluaran Admin + Filter Bulan */}
+          <div className="bg-white rounded-3xl border border-slate-200/70 overflow-hidden shadow-2xs">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[#e8f5f1] text-[#0b6b52] flex items-center justify-center shrink-0">
+                  <Calendar className="w-4 h-4" />
+                </span>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <p className="text-sm font-bold text-slate-800 truncate">{e.title}</p>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                        e.fund_type === 'happy'
-                          ? 'bg-amber-100/80 text-amber-700'
-                          : 'bg-[#e8f5f1] text-[#0b6b52]'
-                      }`}
-                    >
-                      {e.fund_type === 'happy' ? 'Happy' : 'Kas'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    {e.category} • {e.expense_date}
+                  <p className="text-xs font-extrabold text-slate-900 truncate">
+                    {expFilterMonth
+                      ? formatPeriodLabel(expFilterMonth)
+                      : "Semua Bulan"}
+                  </p>
+                  <p className="text-[11px] font-bold text-rose-600 truncate">
+                    {filteredAdminExpenses.length} data •{" "}
+                    {formatRp(filteredAdminExpenseTotal)}
                   </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs font-extrabold text-rose-600">{formatRp(e.amount)}</span>
-                  <button
-                    onClick={() => handleDeleteExpense(e.id)}
-                    className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
-                    title="Hapus"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
               </div>
-            ))}
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  type="month"
+                  value={expFilterMonth}
+                  onChange={(e) => setExpFilterMonth(e.target.value)}
+                  className="text-xs font-semibold bg-slate-100/90 border border-slate-200/80 rounded-xl px-2.5 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0b6b52]"
+                />
+                {expFilterMonth && (
+                  <button
+                    type="button"
+                    onClick={() => setExpFilterMonth("")}
+                    className="px-2.5 py-1.5 rounded-xl bg-[#e8f5f1] hover:bg-[#d7efe8] text-[#0b6b52] text-xs font-bold transition active:scale-95"
+                  >
+                    Semua
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {filteredAdminExpenses.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-8">
+                  {expFilterMonth
+                    ? `Belum ada pengeluaran di ${formatPeriodLabel(expFilterMonth)}`
+                    : "Belum ada pengeluaran"}
+                </p>
+              ) : (
+                filteredAdminExpenses.map((e) => (
+                  <div
+                    key={e.id}
+                    className="p-4 flex items-center justify-between gap-2 hover:bg-[#f7faf9] transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-sm font-bold text-slate-800 truncate">
+                          {e.title}
+                        </p>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                            e.fund_type === "happy"
+                              ? "bg-amber-100/80 text-amber-700"
+                              : "bg-[#e8f5f1] text-[#0b6b52]"
+                          }`}
+                        >
+                          {e.fund_type === "happy" ? "Happy" : "Kas"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        {e.category} • {e.expense_date}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-extrabold text-rose-600">
+                        {formatRp(e.amount)}
+                      </span>
+                      <button
+                        onClick={() => handleDeleteExpense(e.id)}
+                        className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                        title="Hapus"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {/* SUB-TAB 4: ANGGOTA */}
-      {subTab === 'members' && (
+      {subTab === "members" && (
         <div className="space-y-4 animate-fade-up">
           <form
             onSubmit={handleAddMember}
@@ -1364,14 +1499,15 @@ export default function AdminTab({
             <div className="p-3 rounded-2xl bg-[#f7faf9] border border-slate-200/70 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-slate-600">
-                  Tarif Khusus (Kosong = Default {formatRp(defaultFee.totalFee)})
+                  Tarif Khusus (Kosong = Default {formatRp(defaultFee.totalFee)}
+                  )
                 </span>
-                {(newCustomKas !== '' || newCustomHappy !== '') && (
+                {(newCustomKas !== "" || newCustomHappy !== "") && (
                   <button
                     type="button"
                     onClick={() => {
-                      setNewCustomKas('')
-                      setNewCustomHappy('')
+                      setNewCustomKas("");
+                      setNewCustomHappy("");
                     }}
                     className="text-[10px] font-bold text-[#0b6b52] hover:underline"
                   >
@@ -1404,13 +1540,17 @@ export default function AdminTab({
               disabled={busy}
               className="w-full py-3 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#0b6b52]/20 hover:opacity-95 active:scale-[0.98] transition"
             >
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Daftarkan'}
+              {busy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                "Daftarkan"
+              )}
             </button>
           </form>
 
           <div className="bg-white rounded-3xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-2xs">
             {members.map((m) => {
-              const fee = getMemberFeeConfig(m, settings)
+              const fee = getMemberFeeConfig(m, settings);
               return (
                 <div
                   key={m.id}
@@ -1423,7 +1563,7 @@ export default function AdminTab({
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-slate-800 flex items-center gap-1.5 truncate">
                         {m.full_name}
-                        {m.role === 'admin' && (
+                        {m.role === "admin" && (
                           <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#0b6b52] text-white shrink-0">
                             Admin
                           </span>
@@ -1431,8 +1571,11 @@ export default function AdminTab({
                       </p>
                       <p className="text-xs text-slate-400 truncate">
                         {m.nik}
-                        {m.section ? ` • ${m.section}` : ''} • {formatRp(fee.totalFee)}/bln
-                        {m.join_period ? ` • ${formatPeriodLabel(m.join_period)}` : ''}
+                        {m.section ? ` • ${m.section}` : ""} •{" "}
+                        {formatRp(fee.totalFee)}/bln
+                        {m.join_period
+                          ? ` • ${formatPeriodLabel(m.join_period)}`
+                          : ""}
                       </p>
                     </div>
                   </div>
@@ -1455,24 +1598,27 @@ export default function AdminTab({
                         onClick={() => handleToggleActive(m)}
                         className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${
                           m.is_active !== false
-                            ? 'bg-[#e8f5f1] text-[#0b6b52] hover:bg-[#d7efe8]'
-                            : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                            ? "bg-[#e8f5f1] text-[#0b6b52] hover:bg-[#d7efe8]"
+                            : "bg-slate-100 text-slate-500 hover:bg-slate-200"
                         }`}
                       >
-                        {m.is_active !== false ? 'Aktif' : 'Nonaktif'}
+                        {m.is_active !== false ? "Aktif" : "Nonaktif"}
                       </button>
                     )}
                   </div>
                 </div>
-              )
+              );
             })}
           </div>
         </div>
       )}
 
       {/* SUB-TAB 5: PENGATURAN, EXCEL, SALDO AWAL, REKENING & QRIS */}
-      {subTab === 'settings' && (
-        <form onSubmit={handleSaveSettings} className="space-y-4 animate-fade-up">
+      {subTab === "settings" && (
+        <form
+          onSubmit={handleSaveSettings}
+          className="space-y-4 animate-fade-up"
+        >
           {/* Laporan & Migrasi Excel */}
           <div className="bg-white rounded-3xl p-5 border border-slate-200/70 shadow-2xs space-y-3">
             <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
@@ -1521,8 +1667,8 @@ export default function AdminTab({
             </div>
 
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              Template mendukung 3 sheet (Pemasukan, Pemasukan Lain, Pengeluaran) untuk migrasi
-              data lama ke aplikasi.
+              Template mendukung 3 sheet (Pemasukan, Pemasukan Lain,
+              Pengeluaran) untuk migrasi data lama ke aplikasi.
             </p>
           </div>
 
@@ -1546,7 +1692,7 @@ export default function AdminTab({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleSendPush('test')}
+                onClick={() => handleSendPush("test")}
                 className="py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
               >
                 <BellRing className="w-3.5 h-3.5" />
@@ -1555,7 +1701,7 @@ export default function AdminTab({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleSendPush('unpaid')}
+                onClick={() => handleSendPush("unpaid")}
                 className="py-2.5 rounded-full bg-[#0b6b52] hover:bg-[#085641] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 shadow-xs"
               >
                 <Send className="w-3.5 h-3.5" />
@@ -1573,7 +1719,9 @@ export default function AdminTab({
               Iuran Default & Periode
             </h3>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Nama Kas</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Nama Kas
+              </label>
               <input
                 type="text"
                 required
@@ -1613,7 +1761,9 @@ export default function AdminTab({
             </div>
 
             <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-[#eef8f4] border border-[#c8eadc] text-xs">
-              <span className="font-semibold text-[#04392c]">Total Default / Bln</span>
+              <span className="font-semibold text-[#04392c]">
+                Total Default / Bln
+              </span>
               <span className="text-sm font-extrabold text-[#0b6b52]">
                 {formatRp(computedTotalFee)}
               </span>
@@ -1684,7 +1834,8 @@ export default function AdminTab({
               </div>
             </div>
             <p className="text-[11px] text-slate-400">
-              Isi sisa saldo terakhir sebelum pindah dari Excel agar saldo di Beranda langsung cocok.
+              Isi sisa saldo terakhir sebelum pindah dari Excel agar saldo di
+              Beranda langsung cocok.
             </p>
           </div>
 
@@ -1697,7 +1848,9 @@ export default function AdminTab({
               Rekening Transfer
             </h3>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Nama Bank</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Nama Bank
+              </label>
               <select
                 value={bankName}
                 onChange={(e) => setBankName(e.target.value)}
@@ -1727,7 +1880,9 @@ export default function AdminTab({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1.5">Atas Nama</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Atas Nama
+              </label>
               <input
                 type="text"
                 required
@@ -1758,8 +1913,13 @@ export default function AdminTab({
             )}
             <label className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-200 rounded-2xl py-3.5 text-xs font-bold text-slate-600 cursor-pointer hover:bg-[#f7faf9] hover:border-[#0b6b52]/50 transition">
               <Upload className="w-4 h-4 text-[#0b6b52]" />
-              {qrisFile ? qrisFile.name : 'Upload QRIS'}
-              <input type="file" accept="image/*" onChange={handleQrisPick} className="hidden" />
+              {qrisFile ? qrisFile.name : "Upload QRIS"}
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleQrisPick}
+                className="hidden"
+              />
             </label>
           </div>
 
@@ -1768,7 +1928,7 @@ export default function AdminTab({
             disabled={busy}
             className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-sm font-bold shadow-lg shadow-[#0b6b52]/25 hover:opacity-95 active:scale-[0.98] transition flex items-center justify-center gap-2"
           >
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan'}
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : "Simpan"}
           </button>
         </form>
       )}
@@ -1785,7 +1945,9 @@ export default function AdminTab({
               className="bg-white rounded-3xl p-3.5 max-w-sm w-full space-y-2.5 shadow-2xl animate-scale-in"
             >
               <div className="flex items-center justify-between px-1">
-                <span className="text-sm font-extrabold text-slate-900">Bukti Bayar</span>
+                <span className="text-sm font-extrabold text-slate-900">
+                  Bukti Bayar
+                </span>
                 <button
                   onClick={() => setPreviewImg(null)}
                   className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
@@ -1800,7 +1962,7 @@ export default function AdminTab({
               />
             </div>
           </div>,
-          document.body
+          document.body,
         )}
 
       {/* Modal Edit Anggota, Tarif Khusus & Reset Password */}
@@ -1820,7 +1982,9 @@ export default function AdminTab({
                     <Pencil className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-extrabold text-slate-900">Edit Anggota</h3>
+                    <h3 className="text-sm font-extrabold text-slate-900">
+                      Edit Anggota
+                    </h3>
                     <p className="text-xs text-slate-400">{editMember.nik}</p>
                   </div>
                 </div>
@@ -1836,7 +2000,9 @@ export default function AdminTab({
               <form onSubmit={handleUpdateMember} className="space-y-3">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">NIK</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      NIK
+                    </label>
                     <input
                       type="text"
                       required
@@ -1846,7 +2012,9 @@ export default function AdminTab({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Role</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Role
+                    </label>
                     <select
                       value={editRole}
                       onChange={(e) => setEditRole(e.target.value)}
@@ -1904,12 +2072,12 @@ export default function AdminTab({
                     <span className="text-[11px] font-bold text-slate-600">
                       Tarif Khusus (Kosong = Default)
                     </span>
-                    {(editCustomKas !== '' || editCustomHappy !== '') && (
+                    {(editCustomKas !== "" || editCustomHappy !== "") && (
                       <button
                         type="button"
                         onClick={() => {
-                          setEditCustomKas('')
-                          setEditCustomHappy('')
+                          setEditCustomKas("");
+                          setEditCustomHappy("");
                         }}
                         className="text-[10px] font-bold text-[#0b6b52] hover:underline"
                       >
@@ -1944,7 +2112,7 @@ export default function AdminTab({
                   </label>
                   <div className="relative">
                     <input
-                      type={showEditPass ? 'text' : 'password'}
+                      type={showEditPass ? "text" : "password"}
                       value={editPass}
                       onChange={(e) => setEditPass(e.target.value)}
                       placeholder="Kosongkan jika tetap"
@@ -1955,7 +2123,11 @@ export default function AdminTab({
                       onClick={() => setShowEditPass(!showEditPass)}
                       className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#0b6b52]"
                     >
-                      {showEditPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      {showEditPass ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -1973,14 +2145,18 @@ export default function AdminTab({
                     disabled={busy}
                     className="py-2.5 rounded-full bg-[#0b6b52] hover:bg-[#085641] text-white text-xs font-bold transition disabled:opacity-60 flex items-center justify-center gap-1.5"
                   >
-                    {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Simpan'}
+                    {busy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      "Simpan"
+                    )}
                   </button>
                 </div>
               </form>
             </div>
           </div>,
-          document.body
+          document.body,
         )}
     </div>
-  )
+  );
 }
