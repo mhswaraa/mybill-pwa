@@ -52,34 +52,41 @@ export default function App() {
   const [payments, setPayments] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [otherIncomes, setOtherIncomes] = useState([]);
+  const [manualArrears, setManualArrears] = useState([]);
 
   const fetchAllData = useCallback(async () => {
     setRefreshing(true);
-    const [setRes, memRes, payRes, expRes, otherRes] = await Promise.all([
-      supabase.from("app_settings").select("*").eq("id", 1).single(),
-      supabase
-        .from("profiles")
-        .select("*")
-        .order("full_name", { ascending: true }),
-      supabase
-        .from("payments")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("expenses")
-        .select("*")
-        .order("expense_date", { ascending: false }),
-      supabase
-        .from("other_incomes")
-        .select("*")
-        .order("income_date", { ascending: false }),
-    ]);
+    const [setRes, memRes, payRes, expRes, otherRes, arrearRes] =
+      await Promise.all([
+        supabase.from("app_settings").select("*").eq("id", 1).single(),
+        supabase
+          .from("profiles")
+          .select("*")
+          .order("full_name", { ascending: true }),
+        supabase
+          .from("payments")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("expenses")
+          .select("*")
+          .order("expense_date", { ascending: false }),
+        supabase
+          .from("other_incomes")
+          .select("*")
+          .order("income_date", { ascending: false }),
+        supabase
+          .from("manual_arrears")
+          .select("*")
+          .order("period", { ascending: true }),
+      ]);
 
     if (setRes.data) setSettings(setRes.data);
     if (memRes.data) setMembers(memRes.data);
     if (payRes.data) setPayments(payRes.data);
     if (expRes.data) setExpenses(expRes.data);
     if (otherRes.data) setOtherIncomes(otherRes.data);
+    if (arrearRes.data) setManualArrears(arrearRes.data);
     setRefreshing(false);
   }, []);
 
@@ -295,6 +302,7 @@ export default function App() {
               payments={payments}
               expenses={expenses}
               otherIncomes={otherIncomes}
+              manualArrears={manualArrears}
               refreshing={refreshing}
               onRefresh={fetchAllData}
               onGoPay={() => setActiveTab("pay")}
@@ -308,6 +316,8 @@ export default function App() {
             <PayTab
               profile={profile}
               settings={settings}
+              payments={payments}
+              manualArrears={manualArrears}
               onSuccess={fetchAllData}
             />
           )}
@@ -329,6 +339,7 @@ export default function App() {
               payments={payments}
               expenses={expenses}
               otherIncomes={otherIncomes}
+              manualArrears={manualArrears}
               onRefresh={fetchAllData}
             />
           )}
@@ -345,7 +356,9 @@ export default function App() {
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
                   className={`relative flex-1 flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-all duration-200 active:scale-95 ${
-                    active ? "text-[#0b6b52]" : "text-slate-400 hover:text-slate-600"
+                    active
+                      ? "text-[#0b6b52]"
+                      : "text-slate-400 hover:text-slate-600"
                   }`}
                 >
                   <div

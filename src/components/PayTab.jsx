@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { formatRp, getCurrentPeriod, getMemberFeeConfig, uploadBukti } from '../lib/helpers'
+import {
+  formatRp,
+  formatPeriodLabel,
+  getCurrentPeriod,
+  getMemberFeeConfig,
+  getMemberArrears,
+  uploadBukti,
+} from '../lib/helpers'
 import {
   QrCode,
   Landmark,
@@ -19,14 +26,29 @@ import {
   Lock,
 } from 'lucide-react'
 
-export default function PayTab({ profile, settings, onSuccess }) {
-  const { kasFee, happyFee, totalFee } = getMemberFeeConfig(profile, settings)
+export default function PayTab({
+  profile,
+  settings,
+  payments = [],
+  manualArrears = [],
+  onSuccess,
+}) {
+  const defaultMemberFee = getMemberFeeConfig(profile, settings)
+  const myArrears = getMemberArrears(
+    profile,
+    payments,
+    settings,
+    getCurrentPeriod(),
+    manualArrears
+  )
 
   const [method, setMethod] = useState(settings?.qris_url ? 'qris' : 'bank') // qris | bank
   const [payType, setPayType] = useState('monthly') // monthly | incidental
-  const [period, setPeriod] = useState(getCurrentPeriod())
+  const [period, setPeriod] = useState(
+    myArrears.unpaidPeriods[0] || getCurrentPeriod()
+  )
   const [incidentalTitle, setIncidentalTitle] = useState('')
-  const [incidentalAmount, setIncidentalAmount] = useState(totalFee)
+  const [incidentalAmount, setIncidentalAmount] = useState(defaultMemberFee.totalFee)
   const [incidentalFund, setIncidentalFund] = useState('kas') // kas | happy
   const [note, setNote] = useState('')
   const [file, setFile] = useState(null)
@@ -34,6 +56,14 @@ export default function PayTab({ profile, settings, onSuccess }) {
   const [copiedKey, setCopiedKey] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState({ type: '', text: '' })
+
+  // Jika periode terpilih adalah tunggakan manual dengan nominal khusus, gunakan nominal tersebut
+  const matchedManual = myArrears.unpaidDetails.find(
+    (d) => d.period === period && d.isManual
+  )
+  const kasFee = matchedManual ? matchedManual.kasFee : defaultMemberFee.kasFee
+  const happyFee = matchedManual ? matchedManual.happyFee : defaultMemberFee.happyFee
+  const totalFee = matchedManual ? matchedManual.amount : defaultMemberFee.totalFee
 
   const activeAmount = payType === 'monthly' ? totalFee : Number(incidentalAmount || 0)
 
@@ -323,6 +353,35 @@ export default function PayTab({ profile, settings, onSuccess }) {
 
         {payType === 'monthly' ? (
           <>
+            {/* Chip Pilih Cepat Bulan Tunggakan */}
+            {myArrears.unpaidDetails.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold text-slate-500">
+                  Pilih Bulan Tunggakan Anda ({myArrears.unpaidDetails.length} bln)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {myArrears.unpaidDetails.map((d) => {
+                    const active = period === d.period
+                    return (
+                      <button
+                        key={d.period}
+                        type="button"
+                        onClick={() => setPeriod(d.period)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition active:scale-95 ${
+                          active
+                            ? 'bg-[#0b6b52] text-white shadow-xs'
+                            : 'bg-rose-50 text-rose-600 hover:bg-rose-100'
+                        }`}
+                      >
+                        {formatPeriodLabel(d.period)}
+                        {d.isManual ? ' • Manual' : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 mb-1.5">
                 <Calendar className="w-3.5 h-3.5 text-[#0b6b52]" />
@@ -337,12 +396,14 @@ export default function PayTab({ profile, settings, onSuccess }) {
               />
             </div>
 
-            {/* Rincian Nominal Terkunci Sesuai Tarif Karyawan */}
+            {/* Rincian Nominal Terkunci Sesuai Tarif Karyawan / Tunggakan Manual */}
             <div className="rounded-2xl bg-[#f7faf9] border border-[#c8eadc] p-3.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#04392c]">
                   <Lock className="w-3.5 h-3.5 text-[#0b6b52]" />
-                  Iuran Wajib{profile?.section ? ` (${profile.section})` : ''}
+                  {matchedManual
+                    ? `Tunggakan ${formatPeriodLabel(matchedManual.period)}`
+                    : `Iuran Wajib${profile?.section ? ` (${profile.section})` : ''}`}
                 </span>
                 <span className="text-base font-extrabold text-[#0b6b52]">
                   {formatRp(totalFee)}

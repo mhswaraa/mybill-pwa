@@ -6,6 +6,7 @@ import {
   formatRp,
   formatPeriodLabel,
   getCurrentPeriod,
+  getPreviousPeriods,
   getFeeConfig,
   getMemberFeeConfig,
   getMemberArrears,
@@ -47,6 +48,8 @@ import {
   Banknote,
   Coins,
   Calendar,
+  FileWarning,
+  Plus,
 } from "lucide-react";
 
 const parseCustomFees = (kasStr, happyStr) => {
@@ -68,10 +71,12 @@ export default function AdminTab({
   payments,
   expenses,
   otherIncomes = [],
+  manualArrears = [],
   onRefresh,
 }) {
   const [subTab, setSubTab] = useState("verify"); // verify | income | expense | members | settings
   const [incomeMode, setIncomeMode] = useState("cash"); // cash | other
+  const [memberMode, setMemberMode] = useState("list"); // list | arrears
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState({ type: "", text: "" });
   const [previewImg, setPreviewImg] = useState(null);
@@ -84,6 +89,19 @@ export default function AdminTab({
   const [cashKas, setCashKas] = useState("");
   const [cashHappy, setCashHappy] = useState("");
   const [cashNote, setCashNote] = useState("Tunai • Input Admin");
+
+  // Form Tunggakan Manual Pra-Cut-off (Per Karyawan)
+  const cutoffPeriod = settings?.start_period || getCurrentPeriod();
+  const preCutoffSuggestions = getPreviousPeriods(cutoffPeriod, 5);
+  const [arrearUserId, setArrearUserId] = useState("");
+  const [arrearPeriods, setArrearPeriods] = useState([]);
+  const [arrearCustomMonth, setArrearCustomMonth] = useState(
+    preCutoffSuggestions[preCutoffSuggestions.length - 1] || cutoffPeriod,
+  );
+  const [arrearKas, setArrearKas] = useState("");
+  const [arrearHappy, setArrearHappy] = useState("");
+  const [arrearNote, setArrearNote] = useState("");
+  const [arrearListFilter, setArrearListFilter] = useState("unpaid"); // unpaid | all
 
   // Form Pemasukan Tambahan (Sisa Iuran, dll)
   const [otherTitle, setOtherTitle] = useState("");
@@ -189,8 +207,35 @@ export default function AdminTab({
         payments,
         settings,
         getCurrentPeriod(),
+        manualArrears,
       )
     : null;
+
+  // Status Tunggakan Manual (cek apakah periodenya sudah dibayar di tabel payments)
+  const approvedKeySet = new Set(
+    payments
+      .filter((p) => p.status === "approved")
+      .map((p) => `${p.user_id}__${p.period}`),
+  );
+  const unpaidManualList = manualArrears.filter(
+    (a) => !approvedKeySet.has(`${a.user_id}__${a.period}`),
+  );
+  const displayedManualArrears =
+    arrearListFilter === "unpaid" ? unpaidManualList : manualArrears;
+
+  // Periode yang sudah lunas / pending / sudah diinput manual untuk karyawan terpilih
+  const arrearBlockedSet = new Set(
+    arrearUserId
+      ? [
+          ...payments
+            .filter((p) => p.user_id === arrearUserId && p.status !== "rejected")
+            .map((p) => p.period),
+          ...manualArrears
+            .filter((a) => a.user_id === arrearUserId)
+            .map((a) => a.period),
+        ]
+      : [],
+  );
 
   const notify = (type, text) => {
     setMsg({ type, text });
@@ -208,9 +253,16 @@ export default function AdminTab({
     }
     const mem = memberMap[uid];
     const fee = getMemberFeeConfig(mem, settings);
-    const arr = getMemberArrears(mem, payments, settings, getCurrentPeriod());
-    setCashKas(String(fee.kasFee));
-    setCashHappy(String(fee.happyFee));
+    const arr = getMemberArrears(
+      mem,
+      payments,
+      settings,
+      getCurrentPeriod(),
+      manualArrears,
+    );
+    const firstItem = arr.unpaidDetails?.[0];
+    setCashKas(String(firstItem ? firstItem.kasFee : fee.kasFee));
+    setCashHappy(String(firstItem ? firstItem.happyFee : fee.happyFee));
     if (arr.unpaidPeriods.length > 0) {
       setCashPeriods([arr.unpaidPeriods[0]]);
     } else {
@@ -231,6 +283,115 @@ export default function AdminTab({
     setCashPeriods((prev) =>
       prev.includes(cashCustomMonth) ? prev : [...prev, cashCustomMonth].sort(),
     );
+  };
+
+  // Pilih karyawan untuk input Tunggakan Manual Pra-Cut-off
+  const handleSelectArrearMember = (uid) => {
+    setArrearUserId(uid);
+    setArrearPeriods([]);
+    if (!uid) {
+      setArrearKas("");
+      setArrearHappy("");
+      return;
+    }
+    const mem = memberMap[uid];
+    const fee = getMemberFeeConfig(mem, settings);
+    setArrearKas(String(fee.kasFee));
+    setArrearHappy(String(fee.happyFee));
+  };
+
+  const toggleArrearPeriod = (per) => {
+    if (arrearBlockedSet.has(per)) return;
+    setArrearPeriods((prev) =>
+      prev.includes(per)
+        ? prev.filter((item) => item !== per)
+        : [...prev, per].sort(),
+    );
+  };
+
+  const addCustomArrearPeriod = () => {
+    if (!arrearCustomMonth) return;
+    if (arrearBlockedSet.has(arrearCustomMonth)) {
+      notify("error", `${formatPeriodLabel(arrearCustomMonth)} sudah tercatat/lunas`);
+      return;
+    }
+    setArrearPeriods((prev) =>
+      prev.includes(arrearCustomMonth)
+        ? prev
+        : [...prev, arrearCustomMonth].sort(),
+    );
+  };
+
+  const handleAddManualArrears = async (e) => {
+    e.preventDefault();
+    if (!arrearUserId) {
+      notify("error", "Pilih karyawan terlebih dahulu");
+      return;
+    }
+    if (arrearPeriods.length === 0) {
+      notify("error", "Pilih minimal 1 bulan tunggakan");
+      return;
+    }
+
+    const kVal = Number(arrearKas || 0);
+    const hVal = Number(arrearHappy || 0);
+    if (kVal + hVal < 1000) {
+      notify("error", "Nominal tunggakan minimal Rp 1.000");
+      return;
+    }
+
+    const validPeriods = arrearPeriods.filter((per) => !arrearBlockedSet.has(per));
+    if (validPeriods.length === 0) {
+      notify("error", "Semua bulan yang dipilih sudah lunas atau tercatat");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const rows = validPeriods.map((per) => ({
+        user_id: arrearUserId,
+        period: per,
+        kas_amount: kVal,
+        happy_amount: hVal,
+        amount: kVal + hVal,
+        note: arrearNote.trim() || `Tunggakan pra-cut-off ${formatPeriodLabel(cutoffPeriod)}`,
+        created_by: profile.id,
+      }));
+
+      const { error } = await supabase.from("manual_arrears").insert(rows);
+      if (error) throw error;
+
+      const memName = memberMap[arrearUserId]?.full_name || "Karyawan";
+      setArrearUserId("");
+      setArrearPeriods([]);
+      setArrearKas("");
+      setArrearHappy("");
+      setArrearNote("");
+      notify(
+        "success",
+        `Tunggakan ${memName} (${validPeriods.length} bln) ditambahkan`,
+      );
+      await onRefresh();
+    } catch (err) {
+      notify("error", err.message || "Gagal menyimpan tunggakan manual");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteManualArrear = async (id) => {
+    if (!confirm("Hapus catatan tunggakan manual ini?")) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from("manual_arrears")
+      .delete()
+      .eq("id", id);
+    if (error) notify("error", error.message);
+    else {
+      notify("success", "Tunggakan manual dihapus");
+      await onRefresh();
+    }
+    setBusy(false);
   };
 
   // 1. Verifikasi Pembayaran
@@ -603,6 +764,7 @@ export default function AdminTab({
         payments,
         expenses,
         otherIncomes,
+        manualArrears,
       });
       notify("success", "Laporan Excel diunduh");
     } catch (err) {
@@ -693,7 +855,13 @@ export default function AdminTab({
     const unpaidList = activeMembers
       .map((m) => ({
         member: m,
-        arrears: getMemberArrears(m, payments, settings, currentPeriod),
+        arrears: getMemberArrears(
+          m,
+          payments,
+          settings,
+          currentPeriod,
+          manualArrears,
+        ),
       }))
       .filter((item) => item.arrears.unpaidCount > 0);
 
@@ -750,7 +918,12 @@ export default function AdminTab({
     },
     { id: "income", label: "Masuk", icon: ArrowDownLeft },
     { id: "expense", label: "Keluar", icon: Receipt },
-    { id: "members", label: "Anggota", icon: Users },
+    {
+      id: "members",
+      label: "Anggota",
+      icon: Users,
+      count: unpaidManualList.length,
+    },
     { id: "settings", label: "Atur", icon: Settings },
   ];
 
@@ -759,6 +932,9 @@ export default function AdminTab({
 
   const cashPerMonthTotal = Number(cashKas || 0) + Number(cashHappy || 0);
   const cashGrandTotal = cashPerMonthTotal * cashPeriods.length;
+
+  const arrearPerMonthTotal = Number(arrearKas || 0) + Number(arrearHappy || 0);
+  const arrearGrandTotal = arrearPerMonthTotal * arrearPeriods.length;
 
   return (
     <div className="space-y-4">
@@ -963,29 +1139,30 @@ export default function AdminTab({
                 </select>
               </div>
 
-              {/* Chip Bulan Tunggakan Otomatis */}
+              {/* Chip Bulan Tunggakan Otomatis + Tunggakan Manual */}
               {selectedCashArrears &&
-                selectedCashArrears.unpaidPeriods.length > 0 && (
+                selectedCashArrears.unpaidDetails.length > 0 && (
                   <div className="space-y-1.5">
                     <label className="block text-xs font-semibold text-slate-600">
                       Pilih Bulan Tunggakan (
-                      {selectedCashArrears.unpaidPeriods.length} bln)
+                      {selectedCashArrears.unpaidDetails.length} bln)
                     </label>
                     <div className="flex flex-wrap gap-1.5">
-                      {selectedCashArrears.unpaidPeriods.map((per) => {
-                        const active = cashPeriods.includes(per);
+                      {selectedCashArrears.unpaidDetails.map((item) => {
+                        const active = cashPeriods.includes(item.period);
                         return (
                           <button
-                            key={per}
+                            key={item.period}
                             type="button"
-                            onClick={() => toggleCashPeriod(per)}
+                            onClick={() => toggleCashPeriod(item.period)}
                             className={`px-3 py-1.5 rounded-full text-xs font-bold transition active:scale-95 ${
                               active
                                 ? "bg-[#0b6b52] text-white shadow-xs"
                                 : "bg-rose-50 text-rose-600 hover:bg-rose-100"
                             }`}
                           >
-                            {formatPeriodLabel(per)}
+                            {formatPeriodLabel(item.period)}
+                            {item.isManual ? " • Manual" : ""}
                           </button>
                         );
                       })}
@@ -1429,187 +1606,543 @@ export default function AdminTab({
         </div>
       )}
 
-      {/* SUB-TAB 4: ANGGOTA */}
+      {/* SUB-TAB 4: ANGGOTA & TUNGGAKAN MANUAL PRA-CUT-OFF */}
       {subTab === "members" && (
         <div className="space-y-4 animate-fade-up">
-          <form
-            onSubmit={handleAddMember}
-            className="bg-white rounded-3xl p-5 border border-slate-200/70 shadow-2xs space-y-3.5"
-          >
-            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl bg-[#e8f5f1] text-[#0b6b52] flex items-center justify-center">
-                <UserPlus className="w-4 h-4" />
-              </span>
-              Tambah Anggota
-            </h3>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                required
-                value={newNik}
-                onChange={(e) => setNewNik(e.target.value)}
-                placeholder="NIK (202401)"
-                className={`${inputClass} uppercase`}
-              />
-              <select
-                value={newRole}
-                onChange={(e) => setNewRole(e.target.value)}
-                className={inputClass}
-              >
-                <option value="member">Karyawan</option>
-                <option value="admin">Admin</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                required
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="Nama Lengkap"
-                className={inputClass}
-              />
-              <input
-                type="text"
-                value={newSection}
-                onChange={(e) => setNewSection(e.target.value)}
-                placeholder="Bagian (Opsional)"
-                className={inputClass}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                required
-                value={newPass}
-                onChange={(e) => setNewPass(e.target.value)}
-                placeholder="Password awal"
-                className={inputClass}
-              />
-              <input
-                type="month"
-                value={newJoinPeriod}
-                onChange={(e) => setNewJoinPeriod(e.target.value)}
-                title="Mulai Iuran (Opsional)"
-                className={inputClass}
-              />
-            </div>
-
-            {/* Tarif Khusus per Karyawan (Opsional) */}
-            <div className="p-3 rounded-2xl bg-[#f7faf9] border border-slate-200/70 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-600">
-                  Tarif Khusus (Kosong = Default {formatRp(defaultFee.totalFee)}
-                  )
-                </span>
-                {(newCustomKas !== "" || newCustomHappy !== "") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewCustomKas("");
-                      setNewCustomHappy("");
-                    }}
-                    className="text-[10px] font-bold text-[#0b6b52] hover:underline"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="number"
-                  min="0"
-                  value={newCustomKas}
-                  onChange={(e) => setNewCustomKas(e.target.value)}
-                  placeholder={`Kas (${defaultFee.kasFee})`}
-                  className={inputClass}
-                />
-                <input
-                  type="number"
-                  min="0"
-                  value={newCustomHappy}
-                  onChange={(e) => setNewCustomHappy(e.target.value)}
-                  placeholder={`Happy (${defaultFee.happyFee})`}
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
+          {/* Switch Mode: Data Anggota vs Tunggakan Manual */}
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-full">
             <button
-              type="submit"
-              disabled={busy}
-              className="w-full py-3 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#0b6b52]/20 hover:opacity-95 active:scale-[0.98] transition"
+              type="button"
+              onClick={() => setMemberMode("list")}
+              className={`py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                memberMode === "list"
+                  ? "bg-[#0b6b52] text-white shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
             >
-              {busy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                "Daftarkan"
+              <Users className="w-3.5 h-3.5" />
+              Data Anggota
+            </button>
+            <button
+              type="button"
+              onClick={() => setMemberMode("arrears")}
+              className={`py-2 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                memberMode === "arrears"
+                  ? "bg-[#0b6b52] text-white shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <FileWarning className="w-3.5 h-3.5" />
+              Tunggakan Manual
+              {unpaidManualList.length > 0 && (
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                    memberMode === "arrears"
+                      ? "bg-white text-[#0b6b52]"
+                      : "bg-rose-500 text-white"
+                  }`}
+                >
+                  {unpaidManualList.length}
+                </span>
               )}
             </button>
-          </form>
+          </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-2xs">
-            {members.map((m) => {
-              const fee = getMemberFeeConfig(m, settings);
-              return (
-                <div
-                  key={m.id}
-                  className="p-3.5 flex items-center justify-between gap-2 hover:bg-[#f7faf9] transition"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-2xl bg-[#e8f5f1] text-[#0b6b52] text-xs font-extrabold flex items-center justify-center shrink-0">
-                      {m.full_name?.slice(0, 2).toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-800 flex items-center gap-1.5 truncate">
-                        {m.full_name}
-                        {m.role === "admin" && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#0b6b52] text-white shrink-0">
-                            Admin
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-slate-400 truncate">
-                        {m.nik}
-                        {m.section ? ` • ${m.section}` : ""} •{" "}
-                        {formatRp(fee.totalFee)}/bln
-                        {m.join_period
-                          ? ` • ${formatPeriodLabel(m.join_period)}`
-                          : ""}
-                      </p>
-                    </div>
-                  </div>
+          {memberMode === "list" ? (
+            <>
+              <form
+                onSubmit={handleAddMember}
+                className="bg-white rounded-3xl p-5 border border-slate-200/70 shadow-2xs space-y-3.5"
+              >
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl bg-[#e8f5f1] text-[#0b6b52] flex items-center justify-center">
+                    <UserPlus className="w-4 h-4" />
+                  </span>
+                  Tambah Anggota
+                </h3>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newNik}
+                    onChange={(e) => setNewNik(e.target.value)}
+                    placeholder="NIK (202401)"
+                    className={`${inputClass} uppercase`}
+                  />
+                  <select
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="member">Karyawan</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Nama Lengkap"
+                    className={inputClass}
+                  />
+                  <input
+                    type="text"
+                    value={newSection}
+                    onChange={(e) => setNewSection(e.target.value)}
+                    placeholder="Bagian (Opsional)"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={newPass}
+                    onChange={(e) => setNewPass(e.target.value)}
+                    placeholder="Password awal"
+                    className={inputClass}
+                  />
+                  <input
+                    type="month"
+                    value={newJoinPeriod}
+                    onChange={(e) => setNewJoinPeriod(e.target.value)}
+                    title="Mulai Iuran (Opsional)"
+                    className={inputClass}
+                  />
+                </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => openEditMember(m)}
-                      className="p-2 rounded-xl bg-slate-100 hover:bg-[#e8f5f1] text-slate-600 hover:text-[#0b6b52] transition active:scale-95"
-                      title="Edit Anggota"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-
-                    {m.id !== profile.id && (
+                {/* Tarif Khusus per Karyawan (Opsional) */}
+                <div className="p-3 rounded-2xl bg-[#f7faf9] border border-slate-200/70 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-600">
+                      Tarif Khusus (Kosong = Default{" "}
+                      {formatRp(defaultFee.totalFee)})
+                    </span>
+                    {(newCustomKas !== "" || newCustomHappy !== "") && (
                       <button
                         type="button"
-                        disabled={busy}
-                        onClick={() => handleToggleActive(m)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${
-                          m.is_active !== false
-                            ? "bg-[#e8f5f1] text-[#0b6b52] hover:bg-[#d7efe8]"
-                            : "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                        }`}
+                        onClick={() => {
+                          setNewCustomKas("");
+                          setNewCustomHappy("");
+                        }}
+                        className="text-[10px] font-bold text-[#0b6b52] hover:underline"
                       >
-                        {m.is_active !== false ? "Aktif" : "Nonaktif"}
+                        Reset
                       </button>
                     )}
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      value={newCustomKas}
+                      onChange={(e) => setNewCustomKas(e.target.value)}
+                      placeholder={`Kas (${defaultFee.kasFee})`}
+                      className={inputClass}
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={newCustomHappy}
+                      onChange={(e) => setNewCustomHappy(e.target.value)}
+                      placeholder={`Happy (${defaultFee.happyFee})`}
+                      className={inputClass}
+                    />
+                  </div>
                 </div>
-              );
-            })}
-          </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-3 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#0b6b52]/20 hover:opacity-95 active:scale-[0.98] transition"
+                >
+                  {busy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    "Daftarkan"
+                  )}
+                </button>
+              </form>
+
+              <div className="bg-white rounded-3xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-2xs">
+                {members.map((m) => {
+                  const fee = getMemberFeeConfig(m, settings);
+                  const memberManualUnpaid = unpaidManualList.filter(
+                    (a) => a.user_id === m.id,
+                  ).length;
+                  return (
+                    <div
+                      key={m.id}
+                      className="p-3.5 flex items-center justify-between gap-2 hover:bg-[#f7faf9] transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-2xl bg-[#e8f5f1] text-[#0b6b52] text-xs font-extrabold flex items-center justify-center shrink-0">
+                          {m.full_name?.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                            <span className="truncate">{m.full_name}</span>
+                            {m.role === "admin" && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-[#0b6b52] text-white shrink-0">
+                                Admin
+                              </span>
+                            )}
+                            {memberManualUnpaid > 0 && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-600 font-bold shrink-0">
+                                Manual {memberManualUnpaid} Bln
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-xs text-slate-400 truncate">
+                            {m.nik}
+                            {m.section ? ` • ${m.section}` : ""} •{" "}
+                            {formatRp(fee.totalFee)}/bln
+                            {m.join_period
+                              ? ` • ${formatPeriodLabel(m.join_period)}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {m.is_active !== false && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              handleSelectArrearMember(m.id);
+                              setMemberMode("arrears");
+                            }}
+                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition active:scale-95"
+                            title="Input Tunggakan Manual"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => openEditMember(m)}
+                          className="p-2 rounded-xl bg-slate-100 hover:bg-[#e8f5f1] text-slate-600 hover:text-[#0b6b52] transition active:scale-95"
+                          title="Edit Anggota"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+
+                        {m.id !== profile.id && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleToggleActive(m)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${
+                              m.is_active !== false
+                                ? "bg-[#e8f5f1] text-[#0b6b52] hover:bg-[#d7efe8]"
+                                : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                            }`}
+                          >
+                            {m.is_active !== false ? "Aktif" : "Nonaktif"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-4">
+              {/* Form Input Tunggakan Manual per Karyawan */}
+              <form
+                onSubmit={handleAddManualArrears}
+                className="bg-white rounded-3xl p-5 border border-slate-200/70 shadow-2xs space-y-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                      <FileWarning className="w-4 h-4" />
+                    </span>
+                    Input Tunggakan Manual
+                  </h3>
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#e8f5f1] text-[#0b6b52]">
+                    Cut-off {formatPeriodLabel(cutoffPeriod)}
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Tagihan otomatis berjalan mulai{" "}
+                  <strong className="text-slate-700">
+                    {formatPeriodLabel(cutoffPeriod)}
+                  </strong>
+                  . Gunakan form ini khusus untuk karyawan yang memiliki sisa
+                  tunggakan di bulan sebelumnya.
+                </p>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Pilih Karyawan
+                  </label>
+                  <select
+                    required
+                    value={arrearUserId}
+                    onChange={(e) => handleSelectArrearMember(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="">-- Pilih Karyawan --</option>
+                    {activeMembers.map((m) => {
+                      const fee = getMemberFeeConfig(m, settings);
+                      return (
+                        <option key={m.id} value={m.id}>
+                          {m.full_name} ({m.nik}
+                          {m.section ? ` • ${m.section}` : ""} •{" "}
+                          {formatRp(fee.totalFee)})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {/* Pilihan Cepat Bulan Sebelum Cut-off */}
+                {preCutoffSuggestions.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-slate-600">
+                      Bulan Sebelum {formatPeriodLabel(cutoffPeriod)}
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {preCutoffSuggestions.map((per) => {
+                        const blocked = arrearBlockedSet.has(per);
+                        const active = arrearPeriods.includes(per);
+                        return (
+                          <button
+                            key={per}
+                            type="button"
+                            disabled={blocked}
+                            onClick={() => toggleArrearPeriod(per)}
+                            className={`px-3 py-1.5 rounded-full text-xs font-bold transition active:scale-95 ${
+                              blocked
+                                ? "bg-slate-100 text-slate-400 cursor-not-allowed line-through"
+                                : active
+                                  ? "bg-rose-600 text-white shadow-xs"
+                                  : "bg-rose-50 text-rose-600 hover:bg-rose-100"
+                            }`}
+                          >
+                            {formatPeriodLabel(per)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Pilih Bulan Lain */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Atau Pilih Bulan Lain
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="month"
+                      value={arrearCustomMonth}
+                      onChange={(e) => setArrearCustomMonth(e.target.value)}
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomArrearPeriod}
+                      className="px-4 rounded-2xl bg-[#e8f5f1] hover:bg-[#d7efe8] text-[#0b6b52] text-xs font-bold shrink-0 active:scale-95 transition"
+                    >
+                      Tambah
+                    </button>
+                  </div>
+                </div>
+
+                {/* Chip Bulan Tunggakan Terpilih */}
+                {arrearPeriods.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 bg-rose-50/60 p-2.5 rounded-2xl border border-rose-200/70">
+                    {arrearPeriods.map((per) => (
+                      <span
+                        key={per}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-600 text-white text-xs font-bold"
+                      >
+                        {formatPeriodLabel(per)}
+                        <button
+                          type="button"
+                          onClick={() => toggleArrearPeriod(per)}
+                          className="hover:text-rose-200"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      Kas / Bln (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="0"
+                      value={arrearKas}
+                      onChange={(e) => setArrearKas(e.target.value)}
+                      placeholder="20000"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      Happy / Bln (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      required
+                      min="0"
+                      value={arrearHappy}
+                      onChange={(e) => setArrearHappy(e.target.value)}
+                      placeholder="15000"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200/80 text-xs">
+                  <span className="font-semibold text-rose-900">
+                    Total Tunggakan ({arrearPeriods.length} bln)
+                  </span>
+                  <span className="text-sm font-extrabold text-rose-600">
+                    {formatRp(arrearGrandTotal)}
+                  </span>
+                </div>
+
+                <input
+                  type="text"
+                  value={arrearNote}
+                  onChange={(e) => setArrearNote(e.target.value)}
+                  placeholder={`Catatan (default: Tunggakan pra-cut-off ${formatPeriodLabel(cutoffPeriod)})`}
+                  className={inputClass}
+                />
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full py-3 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#0b6b52]/20 hover:opacity-95 active:scale-[0.98] transition"
+                >
+                  {busy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    "Simpan Tunggakan"
+                  )}
+                </button>
+              </form>
+
+              {/* Daftar Tunggakan Manual Tercatat */}
+              <div className="bg-white rounded-3xl border border-slate-200/70 overflow-hidden shadow-2xs">
+                <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-slate-900">
+                      Daftar Tunggakan Manual
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {displayedManualArrears.length} data ditampilkan
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-full">
+                    <button
+                      type="button"
+                      onClick={() => setArrearListFilter("unpaid")}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition ${
+                        arrearListFilter === "unpaid"
+                          ? "bg-[#0b6b52] text-white"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      Belum Lunas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setArrearListFilter("all")}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition ${
+                        arrearListFilter === "all"
+                          ? "bg-[#0b6b52] text-white"
+                          : "text-slate-500"
+                      }`}
+                    >
+                      Semua
+                    </button>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {displayedManualArrears.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-8">
+                      Belum ada data tunggakan manual
+                    </p>
+                  ) : (
+                    displayedManualArrears.map((item) => {
+                      const user = memberMap[item.user_id];
+                      const isPaid = approvedKeySet.has(
+                        `${item.user_id}__${item.period}`,
+                      );
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-4 flex items-center justify-between gap-2 hover:bg-[#f7faf9] transition"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-sm font-bold text-slate-800 truncate">
+                                {user?.full_name || "Anggota"}
+                              </p>
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                {formatPeriodLabel(item.period)}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  isPaid
+                                    ? "bg-[#e8f5f1] text-[#0b6b52]"
+                                    : "bg-rose-50 text-rose-600"
+                                }`}
+                              >
+                                {isPaid ? "Lunas" : "Nunggak"}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                              {user?.nik}
+                              {item.note ? ` • ${item.note}` : ""}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span
+                              className={`text-xs font-extrabold ${
+                                isPaid ? "text-[#0b6b52]" : "text-rose-600"
+                              }`}
+                            >
+                              {formatRp(item.amount)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleDeleteManualArrear(item.id)}
+                              className="p-2 rounded-xl text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                              title="Hapus"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1716,7 +2249,7 @@ export default function AdminTab({
               <span className="w-8 h-8 rounded-xl bg-[#e8f5f1] text-[#0b6b52] flex items-center justify-center">
                 <Building2 className="w-4 h-4" />
               </span>
-              Iuran Default & Periode
+              Iuran Default & Cut-off Periode
             </h3>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">
@@ -1772,7 +2305,7 @@ export default function AdminTab({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Mulai Pencatatan
+                  Cut-off Mulai Iuran
                 </label>
                 <input
                   type="month"
@@ -1797,6 +2330,15 @@ export default function AdminTab({
                 />
               </div>
             </div>
+
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Tagihan otomatis semua karyawan dimulai dari bulan cut-off ini.
+              Tunggakan bulan sebelumnya diinput per karyawan lewat menu{" "}
+              <strong className="text-slate-600">
+                Anggota → Tunggakan Manual
+              </strong>
+              .
+            </p>
           </div>
 
           {/* Saldo Awal Migrasi */}

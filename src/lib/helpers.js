@@ -17,6 +17,28 @@ export const getCurrentPeriod = () => {
 
 export const isValidPeriod = (period) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(period || '').trim())
 
+export const getPreviousPeriod = (period = getCurrentPeriod()) => {
+  if (!isValidPeriod(period)) return getCurrentPeriod()
+  const [y, m] = period.split('-').map(Number)
+  if (m === 1) return `${y - 1}-12`
+  return `${y}-${String(m - 1).padStart(2, '0')}`
+}
+
+export const getPreviousPeriods = (beforePeriod = getCurrentPeriod(), count = 5) => {
+  if (!isValidPeriod(beforePeriod)) return []
+  let [y, m] = beforePeriod.split('-').map(Number)
+  const result = []
+  for (let i = 0; i < count; i++) {
+    m -= 1
+    if (m < 1) {
+      m = 12
+      y -= 1
+    }
+    result.unshift(`${y}-${String(m).padStart(2, '0')}`)
+  }
+  return result
+}
+
 export const formatPeriodLabel = (period) => {
   if (!period || !period.includes('-')) return period
   const [y, m] = period.split('-')
@@ -193,14 +215,17 @@ export const getMemberArrears = (
   member,
   payments = [],
   settings,
-  upToPeriod = getCurrentPeriod()
+  upToPeriod = getCurrentPeriod(),
+  manualArrears = []
 ) => {
   const { kasFee, happyFee, totalFee, isCustom } = getMemberFeeConfig(member, settings)
-  const rawStart = isValidPeriod(member?.join_period)
-    ? member.join_period
-    : isValidPeriod(settings?.start_period)
+  const settingsStart = isValidPeriod(settings?.start_period)
     ? settings.start_period
     : upToPeriod
+  const memberStart = isValidPeriod(member?.join_period)
+    ? member.join_period
+    : settingsStart
+  const rawStart = memberStart > settingsStart ? memberStart : settingsStart
 
   const requiredPeriods = getPeriodRange(rawStart, upToPeriod)
   const userPayments = payments.filter((p) => p.user_id === member.id && p.status !== 'rejected')
@@ -212,17 +237,51 @@ export const getMemberArrears = (
     userPayments.filter((p) => p.status === 'pending').map((p) => p.period)
   )
 
-  const unpaidPeriods = []
-  const pendingPeriods = []
+  const userManualMap = new Map()
+  for (const ma of manualArrears) {
+    if (ma.user_id !== member.id) continue
+    if (!isValidPeriod(ma.period)) continue
+    if (isValidPeriod(upToPeriod) && ma.period > upToPeriod) continue
+    userManualMap.set(ma.period, ma)
+  }
 
-  for (const per of requiredPeriods) {
+  const allPeriods = [...new Set([...requiredPeriods, ...userManualMap.keys()])].sort()
+
+  const unpaidPeriods = []
+  const unpaidDetails = []
+  const pendingPeriods = []
+  const pendingDetails = []
+
+  for (const per of allPeriods) {
     if (approvedSet.has(per)) continue
+
+    const manual = userManualMap.get(per)
+    const rawKas = manual ? Number(manual.kas_amount || 0) : kasFee
+    const rawHappy = manual ? Number(manual.happy_amount || 0) : happyFee
+    const itemAmount = manual
+      ? Number(manual.amount || rawKas + rawHappy || totalFee)
+      : totalFee
+
+    const detail = {
+      period: per,
+      amount: itemAmount,
+      kasFee: manual && rawKas === 0 && rawHappy === 0 ? itemAmount : rawKas,
+      happyFee: manual && rawKas === 0 && rawHappy === 0 ? 0 : rawHappy,
+      isManual: Boolean(manual),
+      manualId: manual?.id || null,
+      note: manual?.note || '',
+    }
+
     if (pendingSet.has(per)) {
       pendingPeriods.push(per)
+      pendingDetails.push(detail)
     } else {
       unpaidPeriods.push(per)
+      unpaidDetails.push(detail)
     }
   }
+
+  const unpaidAmount = unpaidDetails.reduce((sum, item) => sum + Number(item.amount || 0), 0)
 
   return {
     startPeriod: rawStart,
@@ -231,9 +290,12 @@ export const getMemberArrears = (
     happyFee,
     isCustom,
     unpaidPeriods,
+    unpaidDetails,
     pendingPeriods,
-    unpaidCount: unpaidPeriods.length,
-    unpaidAmount: unpaidPeriods.length * totalFee,
+    pendingDetails,
+    unpaidCount: unpaidDetails.length,
+    unpaidAmount,
+    manualCount: unpaidDetails.filter((d) => d.isManual).length,
     rangeLabel: formatPeriodRangeSummary(unpaidPeriods),
   }
 }

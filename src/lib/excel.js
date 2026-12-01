@@ -303,6 +303,7 @@ export const exportAdminReport = ({
   payments,
   expenses,
   otherIncomes = [],
+  manualArrears = [],
 }) => {
   const { kasFee, happyFee, totalFee } = getFeeConfig(settings)
   const bal = calculateBalances({ settings, payments, expenses, otherIncomes })
@@ -344,7 +345,7 @@ export const exportAdminReport = ({
 
   // Sheet 2: Rekap & Tunggakan Anggota
   const arrearsRows = members.map((m, i) => {
-    const arr = getMemberArrears(m, payments, settings, currentPeriod)
+    const arr = getMemberArrears(m, payments, settings, currentPeriod, manualArrears)
     return {
       No: i + 1,
       NIK: m.nik,

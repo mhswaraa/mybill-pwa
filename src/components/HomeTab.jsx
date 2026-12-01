@@ -1,8 +1,11 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
+import { supabase } from "../lib/supabase";
 import {
   formatRp,
   formatPeriodLabel,
   getCurrentPeriod,
+  getPreviousPeriod,
   getMemberFeeConfig,
   calculateBalances,
   getMemberArrears,
@@ -25,6 +28,11 @@ import {
   RefreshCw,
   ShieldCheck,
   KeyRound,
+  X,
+  Plus,
+  Trash2,
+  Loader2,
+  Calendar,
 } from "lucide-react";
 
 export default function HomeTab({
@@ -34,6 +42,7 @@ export default function HomeTab({
   payments,
   expenses,
   otherIncomes = [],
+  manualArrears = [],
   refreshing,
   onRefresh,
   onGoPay,
@@ -46,10 +55,27 @@ export default function HomeTab({
   const [search, setSearch] = useState("");
   const [hideBalance, setHideBalance] = useState(false);
 
+  // State Pop-up Detail Tunggakan
+  const [selectedMemberId, setSelectedMemberId] = useState(null);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [quickMonth, setQuickMonth] = useState("");
+  const [quickKas, setQuickKas] = useState("");
+  const [quickHappy, setQuickHappy] = useState("");
+  const [quickNote, setQuickNote] = useState("Tunggakan sebelum cut-off");
+  const [popupBusy, setPopupBusy] = useState(false);
+  const [popupMsg, setPopupMsg] = useState({ type: "", text: "" });
+
+  const isAdmin = profile.role === "admin";
   const myFee = getMemberFeeConfig(profile, settings);
   const bal = calculateBalances({ settings, payments, expenses, otherIncomes });
 
-  const myArrears = getMemberArrears(profile, payments, settings, period);
+  const myArrears = getMemberArrears(
+    profile,
+    payments,
+    settings,
+    period,
+    manualArrears,
+  );
   const myCurrentPayment = payments.find(
     (p) =>
       p.user_id === profile.id &&
@@ -64,7 +90,13 @@ export default function HomeTab({
 
   const activeMembers = members.filter((m) => m.is_active !== false);
   const memberStatusList = activeMembers.map((m) => {
-    const arrears = getMemberArrears(m, payments, settings, period);
+    const arrears = getMemberArrears(
+      m,
+      payments,
+      settings,
+      period,
+      manualArrears,
+    );
     const status =
       arrears.unpaidCount > 0
         ? "unpaid"
@@ -73,6 +105,10 @@ export default function HomeTab({
           : "approved";
     return { ...m, status, arrears };
   });
+
+  const selectedMember = selectedMemberId
+    ? memberStatusList.find((m) => m.id === selectedMemberId) || null
+    : null;
 
   const paidCount = memberStatusList.filter(
     (m) => m.status === "approved",
@@ -106,6 +142,112 @@ export default function HomeTab({
     return matchFilter && matchSearch;
   });
 
+  const openMemberDetail = (member) => {
+    const fee = getMemberFeeConfig(member, settings);
+    setSelectedMemberId(member.id);
+    setShowQuickAdd(false);
+    setQuickMonth(
+      getPreviousPeriod(
+        member.join_period || settings?.start_period || getCurrentPeriod(),
+      ),
+    );
+    setQuickKas(String(fee.kasFee));
+    setQuickHappy(String(fee.happyFee));
+    setQuickNote("Tunggakan sebelum cut-off");
+    setPopupMsg({ type: "", text: "" });
+  };
+
+  const closeMemberDetail = () => {
+    setSelectedMemberId(null);
+    setShowQuickAdd(false);
+    setPopupMsg({ type: "", text: "" });
+  };
+
+  const handleQuickAddManual = async (e) => {
+    e.preventDefault();
+    if (!selectedMember || !quickMonth) return;
+
+    const kVal = Number(quickKas || 0);
+    const hVal = Number(quickHappy || 0);
+    if (kVal + hVal < 1000) {
+      setPopupMsg({ type: "error", text: "Nominal minimal Rp 1.000." });
+      return;
+    }
+
+    const alreadyPaid = payments.some(
+      (p) =>
+        p.user_id === selectedMember.id &&
+        p.period === quickMonth &&
+        p.status === "approved",
+    );
+    if (alreadyPaid) {
+      setPopupMsg({
+        type: "error",
+        text: `${formatPeriodLabel(quickMonth)} sudah berstatus lunas.`,
+      });
+      return;
+    }
+
+    setPopupBusy(true);
+    setPopupMsg({ type: "", text: "" });
+    try {
+      const { error } = await supabase.from("manual_arrears").upsert(
+        {
+          user_id: selectedMember.id,
+          period: quickMonth,
+          kas_amount: kVal,
+          happy_amount: hVal,
+          amount: kVal + hVal,
+          note: quickNote.trim() || "Tunggakan manual",
+          created_by: profile.id,
+        },
+        { onConflict: "user_id,period" },
+      );
+
+      if (error) throw error;
+
+      setShowQuickAdd(false);
+      setPopupMsg({
+        type: "success",
+        text: `Tunggakan ${formatPeriodLabel(quickMonth)} ditambahkan.`,
+      });
+      await onRefresh();
+    } catch (err) {
+      setPopupMsg({
+        type: "error",
+        text: err.message || "Gagal menambah tunggakan manual.",
+      });
+    } finally {
+      setPopupBusy(false);
+    }
+  };
+
+  const handleDeleteManualFromPopup = async (manualId, periodLabel) => {
+    if (!manualId) return;
+    if (!confirm(`Hapus tunggakan manual bulan ${periodLabel}?`)) return;
+    setPopupBusy(true);
+    setPopupMsg({ type: "", text: "" });
+    try {
+      const { error } = await supabase
+        .from("manual_arrears")
+        .delete()
+        .eq("id", manualId);
+      if (error) throw error;
+      setPopupMsg({
+        type: "success",
+        text: `Tunggakan ${periodLabel} dihapus.`,
+      });
+      await onRefresh();
+    } catch (err) {
+      setPopupMsg({
+        type: "error",
+        text: err.message || "Gagal menghapus tunggakan.",
+      });
+    } finally {
+      setPopupBusy(false);
+    }
+  };
+
   const quickActions = [
     { label: "Bayar", icon: QrCode, onClick: onGoPay },
     { label: "Riwayat", icon: Receipt, onClick: onGoHistory },
@@ -119,6 +261,9 @@ export default function HomeTab({
       ? { label: "Admin", icon: ShieldCheck, onClick: onGoAdmin }
       : { label: "Sandi", icon: KeyRound, onClick: onOpenPass },
   ];
+
+  const inputClass =
+    "w-full px-3.5 py-2.5 text-xs font-medium bg-slate-100/80 border border-transparent rounded-xl focus:border-[#0b6b52] focus:bg-white focus:outline-none focus:ring-4 focus:ring-emerald-500/10 transition";
 
   return (
     <div className="space-y-4">
@@ -380,7 +525,7 @@ export default function HomeTab({
           ))}
         </div>
 
-        {/* Daftar Semua Anggota + Detail Tunggakan */}
+        {/* Daftar Semua Anggota (Klik untuk Pop-up Detail) */}
         <div className="divide-y divide-slate-100">
           {filteredMembers.length === 0 ? (
             <p className="text-sm text-slate-400 text-center py-8">
@@ -390,9 +535,11 @@ export default function HomeTab({
             filteredMembers.map((m) => {
               const { arrears } = m;
               return (
-                <div
+                <button
                   key={m.id}
-                  className="py-3.5 flex items-start justify-between gap-3 hover:bg-[#f7faf9] -mx-2 px-2 rounded-2xl transition"
+                  type="button"
+                  onClick={() => openMemberDetail(m)}
+                  className="w-full text-left py-3.5 flex items-start justify-between gap-3 hover:bg-[#f7faf9] active:scale-[0.99] -mx-2 px-2 rounded-2xl transition cursor-pointer"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div
@@ -410,13 +557,13 @@ export default function HomeTab({
                       <p className="text-sm font-bold text-slate-800 truncate">
                         {m.full_name}
                       </p>
-                      <p className="text-[11px] text-slate-400">NIK - {m.nik}</p>
+                      <p className="text-[11px] text-slate-400">
+                        NIK - {m.nik}
+                      </p>
 
                       {arrears.unpaidCount > 0 ? (
                         <p className="text-xs font-semibold text-rose-600 mt-1 leading-snug">
-                          {arrears.rangeLabel}
-                          {(profile.role === "admin" || m.id === profile.id) &&
-                            ` • ${formatRp(arrears.unpaidAmount)}`}
+                          {arrears.rangeLabel} • {formatRp(arrears.unpaidAmount)}
                         </p>
                       ) : arrears.pendingPeriods.length > 0 ? (
                         <p className="text-xs font-medium text-amber-700 mt-1">
@@ -430,36 +577,371 @@ export default function HomeTab({
                     </div>
                   </div>
 
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 mt-0.5 ${
-                      m.status === "approved"
-                        ? "bg-[#e8f5f1] text-[#0b6b52]"
+                  <div className="flex items-center gap-1 shrink-0 mt-0.5">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                        m.status === "approved"
+                          ? "bg-[#e8f5f1] text-[#0b6b52]"
+                          : m.status === "pending"
+                            ? "bg-amber-100/80 text-amber-700"
+                            : "bg-rose-50 text-rose-600"
+                      }`}
+                    >
+                      {m.status === "approved" && (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      )}
+                      {m.status === "pending" && (
+                        <Clock className="w-3.5 h-3.5" />
+                      )}
+                      {m.status === "unpaid" && (
+                        <AlertCircle className="w-3.5 h-3.5" />
+                      )}
+                      {m.status === "approved"
+                        ? "Lunas"
                         : m.status === "pending"
-                          ? "bg-amber-100/80 text-amber-700"
-                          : "bg-rose-50 text-rose-600"
-                    }`}
-                  >
-                    {m.status === "approved" && (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    )}
-                    {m.status === "pending" && (
-                      <Clock className="w-3.5 h-3.5" />
-                    )}
-                    {m.status === "unpaid" && (
-                      <AlertCircle className="w-3.5 h-3.5" />
-                    )}
-                    {m.status === "approved"
-                      ? "Lunas"
-                      : m.status === "pending"
-                        ? "Pending"
-                        : `${arrears.unpaidCount} Bln`}
-                  </span>
-                </div>
+                          ? "Pending"
+                          : `${arrears.unpaidCount} Bln`}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-300" />
+                  </div>
+                </button>
               );
             })
           )}
         </div>
       </div>
+
+      {/* Modal Pop-up Detail Tunggakan Karyawan */}
+      {selectedMember &&
+        createPortal(
+          <div
+            onClick={closeMemberDetail}
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl p-5 max-w-sm w-full max-h-[85dvh] overflow-y-auto space-y-4 shadow-2xl border border-slate-200/70 animate-scale-in"
+            >
+              {/* Header Pop-up */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-11 h-11 rounded-2xl text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                      selectedMember.status === "approved"
+                        ? "bg-[#e8f5f1] text-[#0b6b52]"
+                        : selectedMember.status === "pending"
+                          ? "bg-amber-100/80 text-amber-700"
+                          : "bg-rose-50 text-rose-600"
+                    }`}
+                  >
+                    {selectedMember.full_name?.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-extrabold text-slate-900 truncate">
+                      {selectedMember.full_name}
+                    </h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      NIK - {selectedMember.nik}
+                      {selectedMember.section
+                        ? ` • ${selectedMember.section}`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={closeMemberDetail}
+                  className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 transition shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Kartu Ringkasan Tunggakan */}
+              <div
+                className={`rounded-2xl p-3.5 border flex items-center justify-between gap-2 ${
+                  selectedMember.arrears.unpaidCount > 0
+                    ? "bg-rose-50/80 border-rose-200/80"
+                    : selectedMember.arrears.pendingDetails.length > 0
+                      ? "bg-amber-50/80 border-amber-200/80"
+                      : "bg-[#eef8f4] border-[#c8eadc]"
+                }`}
+              >
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    Total Tunggakan s/d {formatPeriodLabel(period)}
+                  </p>
+                  <p
+                    className={`text-lg font-extrabold mt-0.5 ${
+                      selectedMember.arrears.unpaidCount > 0
+                        ? "text-rose-600"
+                        : "text-[#0b6b52]"
+                    }`}
+                  >
+                    {formatRp(selectedMember.arrears.unpaidAmount)}
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Cut-off mulai{" "}
+                    {formatPeriodLabel(selectedMember.arrears.startPeriod)}
+                  </p>
+                </div>
+
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-extrabold shrink-0 ${
+                    selectedMember.arrears.unpaidCount > 0
+                      ? "bg-rose-600 text-white"
+                      : selectedMember.arrears.pendingDetails.length > 0
+                        ? "bg-amber-500 text-white"
+                        : "bg-[#0b6b52] text-white"
+                  }`}
+                >
+                  {selectedMember.arrears.unpaidCount > 0
+                    ? `${selectedMember.arrears.unpaidCount} Bulan`
+                    : selectedMember.arrears.pendingDetails.length > 0
+                      ? "Pending"
+                      : "Lunas"}
+                </span>
+              </div>
+
+              {/* Pesan Feedback Pop-up */}
+              {popupMsg.text && (
+                <div
+                  className={`p-3 rounded-2xl text-xs font-medium flex items-center gap-2 ${
+                    popupMsg.type === "success"
+                      ? "bg-[#e8f5f1] text-[#04392c] border border-[#c8eadc]"
+                      : "bg-rose-50 text-rose-700 border border-rose-200"
+                  }`}
+                >
+                  {popupMsg.type === "success" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0b6b52]" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{popupMsg.text}</span>
+                </div>
+              )}
+
+              {/* Rincian Bulan Menunggak */}
+              {selectedMember.arrears.unpaidDetails.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-rose-600" />
+                    Rincian Bulan Tunggakan
+                  </p>
+                  <div className="rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden bg-white">
+                    {selectedMember.arrears.unpaidDetails.map((item) => (
+                      <div
+                        key={item.period}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-slate-800">
+                              {formatPeriodLabel(item.period)}
+                            </span>
+                            {item.isManual && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800">
+                                Manual
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                            Kas {formatRp(item.kasFee)} • Happy{" "}
+                            {formatRp(item.happyFee)}
+                            {item.note ? ` • ${item.note}` : ""}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-xs font-extrabold text-rose-600">
+                            {formatRp(item.amount)}
+                          </span>
+                          {isAdmin && item.isManual && item.manualId && (
+                            <button
+                              type="button"
+                              disabled={popupBusy}
+                              onClick={() =>
+                                handleDeleteManualFromPopup(
+                                  item.manualId,
+                                  formatPeriodLabel(item.period),
+                                )
+                              }
+                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                              title="Hapus tunggakan manual"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                selectedMember.arrears.pendingDetails.length === 0 && (
+                  <div className="py-5 text-center space-y-1.5 bg-[#f7faf9] rounded-2xl border border-slate-100">
+                    <CheckCircle2 className="w-8 h-8 text-[#0b6b52] mx-auto" />
+                    <p className="text-xs font-bold text-slate-700">
+                      Tidak ada tunggakan
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Semua iuran s/d {formatPeriodLabel(period)} sudah lunas.
+                    </p>
+                  </div>
+                )
+              )}
+
+              {/* Rincian Menunggu Verifikasi */}
+              {selectedMember.arrears.pendingDetails.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-amber-700 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    Menunggu Verifikasi Admin
+                  </p>
+                  <div className="rounded-2xl border border-amber-200/80 divide-y divide-amber-100 overflow-hidden bg-amber-50/50">
+                    {selectedMember.arrears.pendingDetails.map((item) => (
+                      <div
+                        key={item.period}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-slate-800">
+                            {formatPeriodLabel(item.period)}
+                          </span>
+                          {item.isManual && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800">
+                              Manual
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs font-extrabold text-amber-700">
+                          {formatRp(item.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Form Cepat Input Tunggakan Manual Khusus Admin */}
+              {isAdmin && showQuickAdd && (
+                <form
+                  onSubmit={handleQuickAddManual}
+                  className="p-3.5 rounded-2xl bg-[#f7faf9] border border-[#c8eadc] space-y-2.5 animate-fade-up"
+                >
+                  <p className="text-xs font-extrabold text-[#04392c]">
+                    Tambah Tunggakan Manual
+                  </p>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Bulan Tunggakan
+                    </label>
+                    <input
+                      type="month"
+                      required
+                      value={quickMonth}
+                      onChange={(e) => setQuickMonth(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Kas (Rp)
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min="0"
+                        value={quickKas}
+                        onChange={(e) => setQuickKas(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Happy (Rp)
+                      </label>
+                      <input
+                        type="number"
+                        required
+                        min="0"
+                        value={quickHappy}
+                        onChange={(e) => setQuickHappy(e.target.value)}
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={quickNote}
+                    onChange={(e) => setQuickNote(e.target.value)}
+                    placeholder="Catatan (Opsional)"
+                    className={inputClass}
+                  />
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickAdd(false)}
+                      className="py-2 rounded-full bg-slate-200/80 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={popupBusy}
+                      className="py-2 rounded-full bg-[#0b6b52] hover:bg-[#085641] text-white text-xs font-bold flex items-center justify-center gap-1 transition disabled:opacity-60"
+                    >
+                      {popupBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        "Simpan"
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Tombol Aksi Bawah Pop-up */}
+              <div className="flex flex-col gap-2 pt-1">
+                {selectedMember.id === profile.id &&
+                  selectedMember.arrears.unpaidCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMemberDetail();
+                        onGoPay?.();
+                      }}
+                      className="w-full py-2.5 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-xs font-bold shadow-md shadow-[#0b6b52]/20 active:scale-[0.98] transition"
+                    >
+                      Bayar Sekarang
+                    </button>
+                  )}
+
+                {isAdmin && !showQuickAdd && (
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAdd(true)}
+                    className="w-full py-2.5 rounded-full bg-[#e8f5f1] hover:bg-[#d7efe8] text-[#0b6b52] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Tambah Tunggakan Manual
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={closeMemberDetail}
+                  className="w-full py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
