@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { formatRp, getCurrentPeriod, getFeeConfig, uploadBukti } from '../lib/helpers'
+import { formatRp, getCurrentPeriod, getMemberFeeConfig, uploadBukti } from '../lib/helpers'
 import {
   QrCode,
   Landmark,
@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 
 export default function PayTab({ profile, settings, onSuccess }) {
-  const { kasFee, happyFee, totalFee } = getFeeConfig(settings)
+  const { kasFee, happyFee, totalFee } = getMemberFeeConfig(profile, settings)
 
   const [method, setMethod] = useState(settings?.qris_url ? 'qris' : 'bank') // qris | bank
   const [payType, setPayType] = useState('monthly') // monthly | incidental
@@ -337,12 +337,12 @@ export default function PayTab({ profile, settings, onSuccess }) {
               />
             </div>
 
-            {/* Rincian Nominal Terkunci Sesuai Ketetapan Admin */}
+            {/* Rincian Nominal Terkunci Sesuai Tarif Karyawan */}
             <div className="rounded-2xl bg-[#f7faf9] border border-[#c8eadc] p-3.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#04392c]">
                   <Lock className="w-3.5 h-3.5 text-[#0b6b52]" />
-                  Nominal Iuran Wajib
+                  Iuran Wajib{profile?.section ? ` (${profile.section})` : ''}
                 </span>
                 <span className="text-base font-extrabold text-[#0b6b52]">
                   {formatRp(totalFee)}

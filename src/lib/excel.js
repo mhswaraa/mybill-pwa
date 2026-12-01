@@ -4,6 +4,7 @@ import {
   formatPeriodLabel,
   getCurrentPeriod,
   getFeeConfig,
+  getMemberFeeConfig,
   getMemberArrears,
   isValidPeriod,
 } from './helpers'
@@ -76,15 +77,25 @@ export const downloadImportTemplate = (settings) => {
       Kas: kasFee,
       Happy: happyFee,
       Status: 'approved',
-      Catatan: 'Migrasi Excel',
+      Catatan: 'Migrasi Excel (35rb)',
     },
     {
       NIK: '202402',
       Periode: currentPeriod,
-      Kas: kasFee,
-      Happy: happyFee,
+      Kas: 20000,
+      Happy: 0,
       Status: 'approved',
-      Catatan: 'Migrasi Excel',
+      Catatan: 'Migrasi Excel (20rb)',
+    },
+  ]
+
+  const pemasukanLainSample = [
+    {
+      Tanggal: today,
+      Keterangan: 'Sisa Iuran Acara Dept',
+      Sumber: 'kas',
+      Nominal: 75000,
+      Catatan: 'Sisa dana masuk kas',
     },
   ]
 
@@ -111,6 +122,10 @@ export const downloadImportTemplate = (settings) => {
   wsIn['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 24 }]
   XLSX.utils.book_append_sheet(wb, wsIn, 'Pemasukan')
 
+  const wsOtherIn = XLSX.utils.json_to_sheet(pemasukanLainSample)
+  wsOtherIn['!cols'] = [{ wch: 14 }, { wch: 26 }, { wch: 12 }, { wch: 14 }, { wch: 24 }]
+  XLSX.utils.book_append_sheet(wb, wsOtherIn, 'Pemasukan Lain')
+
   const wsOut = XLSX.utils.json_to_sheet(pengeluaranSample)
   wsOut['!cols'] = [{ wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 12 }, { wch: 14 }]
   XLSX.utils.book_append_sheet(wb, wsOut, 'Pengeluaran')
@@ -122,7 +137,6 @@ export const parseImportExcel = async ({ file, members, payments, settings, admi
   const buffer = await file.arrayBuffer()
   const wb = XLSX.read(buffer, { type: 'array' })
 
-  const { kasFee, happyFee } = getFeeConfig(settings)
   const memberByNik = new Map(members.map((m) => [String(m.nik || '').trim().toUpperCase(), m]))
   const existingKey = new Set(
     payments
@@ -131,12 +145,20 @@ export const parseImportExcel = async ({ file, members, payments, settings, admi
   )
 
   const paymentsToInsert = []
+  const otherIncomesToInsert = []
   const expensesToInsert = []
   const errors = []
   let skippedDuplicates = 0
 
-  // 1. Baca Sheet Pemasukan
-  const inSheetName = wb.SheetNames.find((n) => n.toLowerCase().includes('pemasukan'))
+  // Cari nama sheet agar 'Pemasukan Lain' tidak tertukar dengan 'Pemasukan'
+  const otherInSheetName = wb.SheetNames.find(
+    (n) => n.toLowerCase().includes('lain') || n.toLowerCase().includes('tambahan')
+  )
+  const inSheetName = wb.SheetNames.find(
+    (n) => n.toLowerCase().includes('pemasukan') && n !== otherInSheetName
+  )
+
+  // 1. Baca Sheet Pemasukan Iuran Anggota
   if (inSheetName) {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[inSheetName], { defval: '' })
     rows.forEach((row, idx) => {
@@ -163,11 +185,24 @@ export const parseImportExcel = async ({ file, members, payments, settings, admi
         return
       }
 
+      const memberFee = getMemberFeeConfig(member, settings)
       let kasAmt = toNumber(row.Kas ?? row.kas ?? row['Nominal Kas'])
       let happyAmt = toNumber(row.Happy ?? row.happy ?? row['Dana Happy'] ?? row['Nominal Happy'])
+
       if (kasAmt === 0 && happyAmt === 0) {
-        kasAmt = kasFee
-        happyAmt = happyFee
+        const totalCol = toNumber(row.Total ?? row.total ?? row.Nominal ?? row.nominal)
+        if (totalCol > 0) {
+          if (totalCol === memberFee.totalFee) {
+            kasAmt = memberFee.kasFee
+            happyAmt = memberFee.happyFee
+          } else {
+            kasAmt = totalCol
+            happyAmt = 0
+          }
+        } else {
+          kasAmt = memberFee.kasFee
+          happyAmt = memberFee.happyFee
+        }
       }
 
       const rawStatus = String(row.Status ?? row.status ?? 'approved').trim().toLowerCase()
@@ -188,7 +223,39 @@ export const parseImportExcel = async ({ file, members, payments, settings, admi
     })
   }
 
-  // 2. Baca Sheet Pengeluaran
+  // 2. Baca Sheet Pemasukan Lain (Sisa Iuran, dll)
+  if (otherInSheetName) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[otherInSheetName], { defval: '' })
+    rows.forEach((row, idx) => {
+      const line = idx + 2
+      const title = String(row.Keterangan ?? row.keterangan ?? row.Judul ?? '').trim()
+      const amount = toNumber(row.Nominal ?? row.nominal ?? row.Jumlah)
+      if (!title && amount === 0) return
+
+      if (!title || amount <= 0) {
+        errors.push(`Pemasukan Lain baris ${line}: Keterangan atau nominal tidak valid`)
+        return
+      }
+
+      const rawSource = String(row.Sumber ?? row.sumber ?? row['Sumber Dana'] ?? 'kas')
+        .trim()
+        .toLowerCase()
+      const fundType = rawSource.includes('happy') ? 'happy' : 'kas'
+      const incomeDate = normalizeDate(row.Tanggal ?? row.tanggal)
+      const note = String(row.Catatan ?? row.catatan ?? 'Import Excel').trim()
+
+      otherIncomesToInsert.push({
+        title,
+        fund_type: fundType,
+        amount,
+        income_date: incomeDate,
+        note,
+        created_by: adminId,
+      })
+    })
+  }
+
+  // 3. Baca Sheet Pengeluaran
   const outSheetName = wb.SheetNames.find((n) => n.toLowerCase().includes('pengeluaran'))
   if (outSheetName) {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[outSheetName], { defval: '' })
@@ -221,12 +288,24 @@ export const parseImportExcel = async ({ file, members, payments, settings, admi
     })
   }
 
-  return { paymentsToInsert, expensesToInsert, errors, skippedDuplicates }
+  return {
+    paymentsToInsert,
+    otherIncomesToInsert,
+    expensesToInsert,
+    errors,
+    skippedDuplicates,
+  }
 }
 
-export const exportAdminReport = ({ settings, members, payments, expenses }) => {
+export const exportAdminReport = ({
+  settings,
+  members,
+  payments,
+  expenses,
+  otherIncomes = [],
+}) => {
   const { kasFee, happyFee, totalFee } = getFeeConfig(settings)
-  const bal = calculateBalances({ settings, payments, expenses })
+  const bal = calculateBalances({ settings, payments, expenses, otherIncomes })
   const memberMap = Object.fromEntries(members.map((m) => [m.id, m]))
   const today = new Date().toISOString().slice(0, 10)
   const currentPeriod = getCurrentPeriod()
@@ -237,18 +316,23 @@ export const exportAdminReport = ({ settings, members, payments, expenses }) => 
   const summaryRows = [
     { Keterangan: 'Nama Departemen', Nilai: settings?.dept_name || 'Kas Departemen' },
     { Keterangan: 'Tanggal Export', Nilai: today },
-    { Keterangan: 'Periode Mulai Pencatatan', Nilai: formatPeriodLabel(settings?.start_period || currentPeriod) },
-    { Keterangan: 'Iuran Kas / Bulan', Nilai: kasFee },
-    { Keterangan: 'Dana Happy / Bulan', Nilai: happyFee },
-    { Keterangan: 'Total Iuran Wajib / Bulan', Nilai: totalFee },
+    {
+      Keterangan: 'Periode Mulai Pencatatan',
+      Nilai: formatPeriodLabel(settings?.start_period || currentPeriod),
+    },
+    { Keterangan: 'Tarif Default Kas / Bulan', Nilai: kasFee },
+    { Keterangan: 'Tarif Default Happy / Bulan', Nilai: happyFee },
+    { Keterangan: 'Total Tarif Default / Bulan', Nilai: totalFee },
     { Keterangan: '', Nilai: '' },
     { Keterangan: 'Saldo Awal Kas', Nilai: bal.openingKas },
-    { Keterangan: 'Total Pemasukan Kas', Nilai: bal.kasIn },
+    { Keterangan: 'Pemasukan Iuran Kas', Nilai: bal.kasPaymentIn },
+    { Keterangan: 'Pemasukan Lain (Kas)', Nilai: bal.kasOtherIn },
     { Keterangan: 'Total Pengeluaran Kas', Nilai: bal.kasOut },
     { Keterangan: 'Saldo Akhir Kas', Nilai: bal.kasBalance },
     { Keterangan: '', Nilai: '' },
     { Keterangan: 'Saldo Awal Dana Happy', Nilai: bal.openingHappy },
-    { Keterangan: 'Total Pemasukan Dana Happy', Nilai: bal.happyIn },
+    { Keterangan: 'Pemasukan Iuran Happy', Nilai: bal.happyPaymentIn },
+    { Keterangan: 'Pemasukan Lain (Happy)', Nilai: bal.happyOtherIn },
     { Keterangan: 'Total Pengeluaran Dana Happy', Nilai: bal.happyOut },
     { Keterangan: 'Saldo Akhir Dana Happy', Nilai: bal.happyBalance },
     { Keterangan: '', Nilai: '' },
@@ -265,6 +349,8 @@ export const exportAdminReport = ({ settings, members, payments, expenses }) => 
       No: i + 1,
       NIK: m.nik,
       'Nama Lengkap': m.full_name,
+      Bagian: m.section || '-',
+      'Iuran/Bln (Rp)': arr.feePerMonth,
       'Status Akun': m.is_active !== false ? 'Aktif' : 'Nonaktif',
       'Mulai Iuran': formatPeriodLabel(arr.startPeriod),
       'Jml Bulan Tunggakan': m.is_active !== false ? arr.unpaidCount : 0,
@@ -283,6 +369,8 @@ export const exportAdminReport = ({ settings, members, payments, expenses }) => 
     { wch: 5 },
     { wch: 14 },
     { wch: 24 },
+    { wch: 16 },
+    { wch: 15 },
     { wch: 12 },
     { wch: 14 },
     { wch: 18 },
@@ -292,7 +380,7 @@ export const exportAdminReport = ({ settings, members, payments, expenses }) => 
   ]
   XLSX.utils.book_append_sheet(wb, wsArrears, 'Tunggakan Anggota')
 
-  // Sheet 3: Riwayat Pemasukan
+  // Sheet 3: Riwayat Pemasukan Iuran
   const incomeRows = payments.map((p) => {
     const user = memberMap[p.user_id]
     const k = Number(p.kas_amount || 0)
@@ -302,6 +390,7 @@ export const exportAdminReport = ({ settings, members, payments, expenses }) => 
       Tanggal: (p.updated_at || p.created_at || '').slice(0, 10),
       NIK: user?.nik || '-',
       Nama: user?.full_name || 'Anggota',
+      Bagian: user?.section || '-',
       Periode: formatPeriodLabel(p.period),
       'Kas (Rp)': kasVal,
       'Dana Happy (Rp)': h,
@@ -316,6 +405,7 @@ export const exportAdminReport = ({ settings, members, payments, expenses }) => 
     { wch: 14 },
     { wch: 22 },
     { wch: 16 },
+    { wch: 16 },
     { wch: 14 },
     { wch: 15 },
     { wch: 14 },
@@ -324,7 +414,19 @@ export const exportAdminReport = ({ settings, members, payments, expenses }) => 
   ]
   XLSX.utils.book_append_sheet(wb, wsIncome, 'Riwayat Pemasukan')
 
-  // Sheet 4: Riwayat Pengeluaran
+  // Sheet 4: Pemasukan Lain (Sisa Iuran, dll)
+  const otherIncomeRows = otherIncomes.map((inc) => ({
+    Tanggal: inc.income_date || (inc.created_at || '').slice(0, 10),
+    Keterangan: inc.title,
+    'Alokasi Dana': inc.fund_type === 'happy' ? 'Dana Happy' : 'Kas',
+    'Nominal (Rp)': Number(inc.amount || 0),
+    Catatan: inc.note || '',
+  }))
+  const wsOtherIncome = XLSX.utils.json_to_sheet(otherIncomeRows)
+  wsOtherIncome['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 14 }, { wch: 16 }, { wch: 26 }]
+  XLSX.utils.book_append_sheet(wb, wsOtherIncome, 'Pemasukan Lain')
+
+  // Sheet 5: Riwayat Pengeluaran
   const expenseRows = expenses.map((e) => ({
     Tanggal: e.expense_date || (e.created_at || '').slice(0, 10),
     Keperluan: e.title,

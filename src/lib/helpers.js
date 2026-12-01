@@ -36,24 +36,64 @@ export const getFeeConfig = (settings) => {
   return { kasFee, happyFee, totalFee }
 }
 
-export const calculateBalances = ({ settings, payments = [], expenses = [] }) => {
+export const getMemberFeeConfig = (member, settings) => {
+  const hasCustomKas =
+    member?.custom_kas_fee !== null &&
+    member?.custom_kas_fee !== undefined &&
+    member?.custom_kas_fee !== ''
+  const hasCustomHappy =
+    member?.custom_happy_fee !== null &&
+    member?.custom_happy_fee !== undefined &&
+    member?.custom_happy_fee !== ''
+
+  if (hasCustomKas || hasCustomHappy) {
+    const kasFee = Number(member.custom_kas_fee || 0)
+    const happyFee = Number(member.custom_happy_fee || 0)
+    return {
+      kasFee,
+      happyFee,
+      totalFee: kasFee + happyFee,
+      isCustom: true,
+    }
+  }
+
+  return { ...getFeeConfig(settings), isCustom: false }
+}
+
+export const calculateBalances = ({
+  settings,
+  payments = [],
+  expenses = [],
+  otherIncomes = [],
+}) => {
   const openingKas = Number(settings?.opening_kas || 0)
   const openingHappy = Number(settings?.opening_happy || 0)
 
   const approved = payments.filter((p) => p.status === 'approved')
 
-  let kasIn = 0
-  let happyIn = 0
+  let kasPaymentIn = 0
+  let happyPaymentIn = 0
   for (const p of approved) {
     const k = Number(p.kas_amount || 0)
     const h = Number(p.happy_amount || 0)
     if (k === 0 && h === 0) {
-      kasIn += Number(p.amount || 0)
+      kasPaymentIn += Number(p.amount || 0)
     } else {
-      kasIn += k
-      happyIn += h
+      kasPaymentIn += k
+      happyPaymentIn += h
     }
   }
+
+  let kasOtherIn = 0
+  let happyOtherIn = 0
+  for (const inc of otherIncomes) {
+    const amt = Number(inc.amount || 0)
+    if (inc.fund_type === 'happy') happyOtherIn += amt
+    else kasOtherIn += amt
+  }
+
+  const kasIn = kasPaymentIn + kasOtherIn
+  const happyIn = happyPaymentIn + happyOtherIn
 
   let kasOut = 0
   let happyOut = 0
@@ -70,6 +110,10 @@ export const calculateBalances = ({ settings, payments = [], expenses = [] }) =>
   return {
     openingKas,
     openingHappy,
+    kasPaymentIn,
+    happyPaymentIn,
+    kasOtherIn,
+    happyOtherIn,
     kasIn,
     happyIn,
     totalIn: kasIn + happyIn,
@@ -145,8 +189,13 @@ export const formatPeriodRangeSummary = (periods = []) => {
     .join(', ')
 }
 
-export const getMemberArrears = (member, payments = [], settings, upToPeriod = getCurrentPeriod()) => {
-  const { totalFee } = getFeeConfig(settings)
+export const getMemberArrears = (
+  member,
+  payments = [],
+  settings,
+  upToPeriod = getCurrentPeriod()
+) => {
+  const { kasFee, happyFee, totalFee, isCustom } = getMemberFeeConfig(member, settings)
   const rawStart = isValidPeriod(member?.join_period)
     ? member.join_period
     : isValidPeriod(settings?.start_period)
@@ -177,6 +226,10 @@ export const getMemberArrears = (member, payments = [], settings, upToPeriod = g
 
   return {
     startPeriod: rawStart,
+    feePerMonth: totalFee,
+    kasFee,
+    happyFee,
+    isCustom,
     unpaidPeriods,
     pendingPeriods,
     unpaidCount: unpaidPeriods.length,

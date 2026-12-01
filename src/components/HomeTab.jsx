@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useState } from "react";
 import {
   formatRp,
   formatPeriodLabel,
   getCurrentPeriod,
-  getFeeConfig,
+  getMemberFeeConfig,
   calculateBalances,
   getMemberArrears,
-} from '../lib/helpers'
-import { checkIsDue } from '../lib/notifications'
+} from "../lib/helpers";
+import { checkIsDue } from "../lib/notifications";
 import {
   Wallet,
   Sparkles,
@@ -25,7 +25,7 @@ import {
   RefreshCw,
   ShieldCheck,
   KeyRound,
-} from 'lucide-react'
+} from "lucide-react";
 
 export default function HomeTab({
   profile,
@@ -33,6 +33,7 @@ export default function HomeTab({
   members,
   payments,
   expenses,
+  otherIncomes = [],
   refreshing,
   onRefresh,
   onGoPay,
@@ -40,66 +41,84 @@ export default function HomeTab({
   onGoAdmin,
   onOpenPass,
 }) {
-  const [period, setPeriod] = useState(getCurrentPeriod())
-  const [filter, setFilter] = useState('all') // all | paid | unpaid
-  const [search, setSearch] = useState('')
-  const [hideBalance, setHideBalance] = useState(false)
+  const [period, setPeriod] = useState(getCurrentPeriod());
+  const [filter, setFilter] = useState("all"); // all | paid | unpaid
+  const [search, setSearch] = useState("");
+  const [hideBalance, setHideBalance] = useState(false);
 
-  const { totalFee } = getFeeConfig(settings)
-  const bal = calculateBalances({ settings, payments, expenses })
+  const myFee = getMemberFeeConfig(profile, settings);
+  const bal = calculateBalances({ settings, payments, expenses, otherIncomes });
 
-  const myArrears = getMemberArrears(profile, payments, settings, period)
+  const myArrears = getMemberArrears(profile, payments, settings, period);
   const myCurrentPayment = payments.find(
-    (p) => p.user_id === profile.id && p.period === period && p.status !== 'rejected'
-  )
+    (p) =>
+      p.user_id === profile.id &&
+      p.period === period &&
+      p.status !== "rejected",
+  );
 
-  const dueDay = Number(settings?.due_day || 5)
-  const isCurrentPeriod = period === getCurrentPeriod()
-  const isOverdue = isCurrentPeriod && checkIsDue(dueDay) && myArrears.unpaidCount > 0
+  const dueDay = Number(settings?.due_day || 5);
+  const isCurrentPeriod = period === getCurrentPeriod();
+  const isOverdue =
+    isCurrentPeriod && checkIsDue(dueDay) && myArrears.unpaidCount > 0;
 
-  const activeMembers = members.filter((m) => m.is_active !== false)
+  const activeMembers = members.filter((m) => m.is_active !== false);
   const memberStatusList = activeMembers.map((m) => {
-    const arrears = getMemberArrears(m, payments, settings, period)
+    const arrears = getMemberArrears(m, payments, settings, period);
     const status =
       arrears.unpaidCount > 0
-        ? 'unpaid'
+        ? "unpaid"
         : arrears.pendingPeriods.length > 0
-        ? 'pending'
-        : 'approved'
-    return { ...m, status, arrears }
-  })
+          ? "pending"
+          : "approved";
+    return { ...m, status, arrears };
+  });
 
-  const paidCount = memberStatusList.filter((m) => m.status === 'approved').length
+  const paidCount = memberStatusList.filter(
+    (m) => m.status === "approved",
+  ).length;
   const totalArrearsAll = memberStatusList.reduce(
     (sum, m) => sum + Number(m.arrears.unpaidAmount || 0),
-    0
-  )
+    0,
+  );
   const progressPct =
-    activeMembers.length > 0 ? Math.round((paidCount / activeMembers.length) * 100) : 0
+    activeMembers.length > 0
+      ? Math.round((paidCount / activeMembers.length) * 100)
+      : 0;
 
   const filteredMembers = memberStatusList.filter((m) => {
     const matchFilter =
-      filter === 'paid'
-        ? m.status === 'approved'
-        : filter === 'unpaid'
-        ? m.status !== 'approved'
-        : true
+      filter === "paid"
+        ? m.status === "approved"
+        : filter === "unpaid"
+          ? m.status !== "approved"
+          : true;
 
-    const q = search.trim().toLowerCase()
+    const q = search.trim().toLowerCase();
     const matchSearch =
-      !q || m.full_name.toLowerCase().includes(q) || m.nik.toLowerCase().includes(q)
+      !q ||
+      m.full_name.toLowerCase().includes(q) ||
+      m.nik.toLowerCase().includes(q) ||
+      String(m.section || "")
+        .toLowerCase()
+        .includes(q);
 
-    return matchFilter && matchSearch
-  })
+    return matchFilter && matchSearch;
+  });
 
   const quickActions = [
-    { label: 'Bayar', icon: QrCode, onClick: onGoPay },
-    { label: 'Riwayat', icon: Receipt, onClick: onGoHistory },
-    { label: 'Segarkan', icon: RefreshCw, onClick: onRefresh, spin: refreshing },
+    { label: "Bayar", icon: QrCode, onClick: onGoPay },
+    { label: "Riwayat", icon: Receipt, onClick: onGoHistory },
+    {
+      label: "Segarkan",
+      icon: RefreshCw,
+      onClick: onRefresh,
+      spin: refreshing,
+    },
     onGoAdmin
-      ? { label: 'Admin', icon: ShieldCheck, onClick: onGoAdmin }
-      : { label: 'Sandi', icon: KeyRound, onClick: onOpenPass },
-  ]
+      ? { label: "Admin", icon: ShieldCheck, onClick: onGoAdmin }
+      : { label: "Sandi", icon: KeyRound, onClick: onOpenPass },
+  ];
 
   return (
     <div className="space-y-4">
@@ -110,28 +129,35 @@ export default function HomeTab({
 
         <div className="relative z-10">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-emerald-100/80">Total Saldo Aktif</span>
+            <span className="text-xs font-medium text-emerald-100/80">
+              Total Saldo Aktif
+            </span>
             <span className="text-[11px] font-bold tracking-wide px-2.5 py-0.5 rounded-full bg-white/15 text-emerald-100 backdrop-blur-xs">
-              {settings?.dept_name || 'CASH IE'}
+              {settings?.dept_name || "CASH IE"}
             </span>
           </div>
 
           <div className="flex items-center gap-2.5 mt-2">
             <h2 className="text-3xl font-extrabold tracking-tight text-white">
-              {hideBalance ? 'Rp •••••••' : formatRp(bal.totalBalance)}
+              {hideBalance ? "Rp •••••••" : formatRp(bal.totalBalance)}
             </h2>
             <button
               type="button"
               onClick={() => setHideBalance((v) => !v)}
               className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-emerald-100 transition active:scale-95"
-              title={hideBalance ? 'Tampilkan Saldo' : 'Sembunyikan Saldo'}
+              title={hideBalance ? "Tampilkan Saldo" : "Sembunyikan Saldo"}
             >
-              {hideBalance ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {hideBalance ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
             </button>
           </div>
 
           <p className="text-[11px] text-emerald-100/75 mt-1">
-            Iuran Wajib {formatRp(totalFee)}/bln • {profile.nik}
+            Iuran Anda {formatRp(myFee.totalFee)}/bln • {profile.nik}
+            {profile.section ? ` • ${profile.section}` : ""}
           </p>
 
           {/* Rincian 2 Pos Dana: Saldo Kas & Saldo Dana Happy */}
@@ -143,7 +169,7 @@ export default function HomeTab({
               <div className="min-w-0">
                 <p className="text-[10px] text-emerald-100/75">Saldo Kas</p>
                 <p className="text-xs font-bold text-white truncate">
-                  {hideBalance ? '••••' : formatRp(bal.kasBalance)}
+                  {hideBalance ? "••••" : formatRp(bal.kasBalance)}
                 </p>
               </div>
             </div>
@@ -155,7 +181,7 @@ export default function HomeTab({
               <div className="min-w-0">
                 <p className="text-[10px] text-emerald-100/75">Dana Happy</p>
                 <p className="text-xs font-bold text-white truncate">
-                  {hideBalance ? '••••' : formatRp(bal.happyBalance)}
+                  {hideBalance ? "••••" : formatRp(bal.happyBalance)}
                 </p>
               </div>
             </div>
@@ -166,7 +192,7 @@ export default function HomeTab({
       {/* Aksi Cepat */}
       <div className="grid grid-cols-4 gap-2.5 px-1">
         {quickActions.map((act) => {
-          const Icon = act.icon
+          const Icon = act.icon;
           return (
             <button
               key={act.label}
@@ -175,11 +201,13 @@ export default function HomeTab({
               className="flex flex-col items-center gap-1.5 group active:scale-95 transition"
             >
               <div className="w-13 h-13 rounded-2xl bg-[#e8f5f1] group-hover:bg-[#d7efe8] text-[#0b6b52] flex items-center justify-center shadow-2xs transition">
-                <Icon className={`w-5 h-5 ${act.spin ? 'animate-spin' : ''}`} />
+                <Icon className={`w-5 h-5 ${act.spin ? "animate-spin" : ""}`} />
               </div>
-              <span className="text-xs font-semibold text-slate-700">{act.label}</span>
+              <span className="text-xs font-semibold text-slate-700">
+                {act.label}
+              </span>
             </button>
-          )
+          );
         })}
       </div>
 
@@ -191,9 +219,12 @@ export default function HomeTab({
               <BellRing className="w-5 h-5 animate-bounce" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold leading-tight">Waktunya Bayar Kas</p>
+              <p className="text-sm font-bold leading-tight">
+                Waktunya Bayar Kas
+              </p>
               <p className="text-xs text-rose-100 mt-0.5 truncate">
-                {myArrears.unpaidCount} bln ({myArrears.rangeLabel}) • {formatRp(myArrears.unpaidAmount)}
+                {myArrears.unpaidCount} bln ({myArrears.rangeLabel}) •{" "}
+                {formatRp(myArrears.unpaidAmount)}
               </p>
             </div>
           </div>
@@ -210,23 +241,25 @@ export default function HomeTab({
       <div
         className={`rounded-3xl p-4 border shadow-2xs flex items-center justify-between gap-3 transition-all ${
           myArrears.unpaidCount === 0 && myArrears.pendingPeriods.length === 0
-            ? 'bg-[#eef8f4] border-[#c8eadc]'
+            ? "bg-[#eef8f4] border-[#c8eadc]"
             : myArrears.unpaidCount === 0
-            ? 'bg-amber-50/90 border-amber-200/80'
-            : 'bg-white border-slate-200/80'
+              ? "bg-amber-50/90 border-amber-200/80"
+              : "bg-white border-slate-200/80"
         }`}
       >
         <div className="flex items-center gap-3.5 min-w-0">
           <div
             className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
-              myArrears.unpaidCount === 0 && myArrears.pendingPeriods.length === 0
-                ? 'bg-[#0b6b52] text-white shadow-sm shadow-[#0b6b52]/25'
+              myArrears.unpaidCount === 0 &&
+              myArrears.pendingPeriods.length === 0
+                ? "bg-[#0b6b52] text-white shadow-sm shadow-[#0b6b52]/25"
                 : myArrears.unpaidCount === 0
-                ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/25'
-                : 'bg-rose-500 text-white shadow-sm shadow-rose-500/25'
+                  ? "bg-amber-500 text-white shadow-sm shadow-amber-500/25"
+                  : "bg-rose-500 text-white shadow-sm shadow-rose-500/25"
             }`}
           >
-            {myArrears.unpaidCount === 0 && myArrears.pendingPeriods.length === 0 ? (
+            {myArrears.unpaidCount === 0 &&
+            myArrears.pendingPeriods.length === 0 ? (
               <CheckCircle2 className="w-5 h-5" />
             ) : myArrears.unpaidCount === 0 ? (
               <Clock className="w-5 h-5" />
@@ -238,7 +271,8 @@ export default function HomeTab({
             <p className="text-sm font-bold text-slate-900">
               Status Iuran Saya
             </p>
-            {myArrears.unpaidCount === 0 && myArrears.pendingPeriods.length === 0 ? (
+            {myArrears.unpaidCount === 0 &&
+            myArrears.pendingPeriods.length === 0 ? (
               <p className="text-xs text-[#0b6b52] font-semibold mt-0.5">
                 Lunas s/d {formatPeriodLabel(period)}
               </p>
@@ -248,7 +282,7 @@ export default function HomeTab({
               </p>
             ) : (
               <p className="text-xs text-rose-600 font-semibold mt-0.5 truncate">
-                Tunggakan {myArrears.unpaidCount} bln ({myArrears.rangeLabel}) •{' '}
+                Tunggakan {myArrears.unpaidCount} bln ({myArrears.rangeLabel}) •{" "}
                 {formatRp(myArrears.unpaidAmount)}
               </p>
             )}
@@ -298,7 +332,7 @@ export default function HomeTab({
           </span>
           <span
             className={`font-extrabold ${
-              totalArrearsAll > 0 ? 'text-rose-600' : 'text-[#0b6b52]'
+              totalArrearsAll > 0 ? "text-rose-600" : "text-[#0b6b52]"
             }`}
           >
             {formatRp(totalArrearsAll)}
@@ -328,17 +362,17 @@ export default function HomeTab({
         {/* Filter Pill */}
         <div className="grid grid-cols-3 gap-1.5 bg-slate-100/90 p-1 rounded-full">
           {[
-            { id: 'all', label: 'Semua' },
-            { id: 'paid', label: 'Lunas' },
-            { id: 'unpaid', label: 'Nunggak' },
+            { id: "all", label: "Semua" },
+            { id: "paid", label: "Lunas" },
+            { id: "unpaid", label: "Nunggak" },
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setFilter(tab.id)}
               className={`py-2 rounded-full text-xs font-bold transition-all ${
                 filter === tab.id
-                  ? 'bg-[#0b6b52] text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? "bg-[#0b6b52] text-white shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
               }`}
             >
               {tab.label}
@@ -349,10 +383,12 @@ export default function HomeTab({
         {/* Daftar Semua Anggota + Detail Tunggakan */}
         <div className="divide-y divide-slate-100">
           {filteredMembers.length === 0 ? (
-            <p className="text-sm text-slate-400 text-center py-8">Tidak ada data</p>
+            <p className="text-sm text-slate-400 text-center py-8">
+              Tidak ada data
+            </p>
           ) : (
             filteredMembers.map((m) => {
-              const { arrears } = m
+              const { arrears } = m;
               return (
                 <div
                   key={m.id}
@@ -361,22 +397,26 @@ export default function HomeTab({
                   <div className="flex items-start gap-3 min-w-0">
                     <div
                       className={`w-10 h-10 rounded-2xl text-xs font-extrabold flex items-center justify-center shrink-0 mt-0.5 ${
-                        m.status === 'approved'
-                          ? 'bg-[#e8f5f1] text-[#0b6b52]'
-                          : m.status === 'pending'
-                          ? 'bg-amber-100/80 text-amber-700'
-                          : 'bg-rose-50 text-rose-600'
+                        m.status === "approved"
+                          ? "bg-[#e8f5f1] text-[#0b6b52]"
+                          : m.status === "pending"
+                            ? "bg-amber-100/80 text-amber-700"
+                            : "bg-rose-50 text-rose-600"
                       }`}
                     >
                       {m.full_name?.slice(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-slate-800 truncate">{m.full_name}</p>
-                      <p className="text-[11px] text-slate-400">{m.nik}</p>
+                      <p className="text-sm font-bold text-slate-800 truncate">
+                        {m.full_name}
+                      </p>
+                      <p className="text-[11px] text-slate-400">NIK - {m.nik}</p>
 
                       {arrears.unpaidCount > 0 ? (
                         <p className="text-xs font-semibold text-rose-600 mt-1 leading-snug">
-                          {arrears.rangeLabel} • {formatRp(arrears.unpaidAmount)}
+                          {arrears.rangeLabel}
+                          {(profile.role === "admin" || m.id === profile.id) &&
+                            ` • ${formatRp(arrears.unpaidAmount)}`}
                         </p>
                       ) : arrears.pendingPeriods.length > 0 ? (
                         <p className="text-xs font-medium text-amber-700 mt-1">
@@ -392,28 +432,34 @@ export default function HomeTab({
 
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 mt-0.5 ${
-                      m.status === 'approved'
-                        ? 'bg-[#e8f5f1] text-[#0b6b52]'
-                        : m.status === 'pending'
-                        ? 'bg-amber-100/80 text-amber-700'
-                        : 'bg-rose-50 text-rose-600'
+                      m.status === "approved"
+                        ? "bg-[#e8f5f1] text-[#0b6b52]"
+                        : m.status === "pending"
+                          ? "bg-amber-100/80 text-amber-700"
+                          : "bg-rose-50 text-rose-600"
                     }`}
                   >
-                    {m.status === 'approved' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                    {m.status === 'pending' && <Clock className="w-3.5 h-3.5" />}
-                    {m.status === 'unpaid' && <AlertCircle className="w-3.5 h-3.5" />}
-                    {m.status === 'approved'
-                      ? 'Lunas'
-                      : m.status === 'pending'
-                      ? 'Pending'
-                      : `${arrears.unpaidCount} Bln`}
+                    {m.status === "approved" && (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    {m.status === "pending" && (
+                      <Clock className="w-3.5 h-3.5" />
+                    )}
+                    {m.status === "unpaid" && (
+                      <AlertCircle className="w-3.5 h-3.5" />
+                    )}
+                    {m.status === "approved"
+                      ? "Lunas"
+                      : m.status === "pending"
+                        ? "Pending"
+                        : `${arrears.unpaidCount} Bln`}
                   </span>
                 </div>
-              )
+              );
             })
           )}
         </div>
       </div>
     </div>
-  )
+  );
 }

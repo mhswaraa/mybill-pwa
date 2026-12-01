@@ -51,10 +51,11 @@ export default function App() {
   const [members, setMembers] = useState([]);
   const [payments, setPayments] = useState([]);
   const [expenses, setExpenses] = useState([]);
+  const [otherIncomes, setOtherIncomes] = useState([]);
 
   const fetchAllData = useCallback(async () => {
     setRefreshing(true);
-    const [setRes, memRes, payRes, expRes] = await Promise.all([
+    const [setRes, memRes, payRes, expRes, otherRes] = await Promise.all([
       supabase.from("app_settings").select("*").eq("id", 1).single(),
       supabase
         .from("profiles")
@@ -68,12 +69,17 @@ export default function App() {
         .from("expenses")
         .select("*")
         .order("expense_date", { ascending: false }),
+      supabase
+        .from("other_incomes")
+        .select("*")
+        .order("income_date", { ascending: false }),
     ]);
 
     if (setRes.data) setSettings(setRes.data);
     if (memRes.data) setMembers(memRes.data);
     if (payRes.data) setPayments(payRes.data);
     if (expRes.data) setExpenses(expRes.data);
+    if (otherRes.data) setOtherIncomes(otherRes.data);
     setRefreshing(false);
   }, []);
 
@@ -206,7 +212,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#e6f0ed] flex justify-center">
       <div className="w-full max-w-md bg-[#f7faf9] min-h-screen flex flex-col relative shadow-2xl shadow-[#04392c]/10">
-        {/* Header Minimalis Terang (Finora Style) */}
+        {/* Header Minimalis Terang */}
         <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl px-5 py-3.5 border-b border-slate-100">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -288,6 +294,7 @@ export default function App() {
               members={members}
               payments={payments}
               expenses={expenses}
+              otherIncomes={otherIncomes}
               refreshing={refreshing}
               onRefresh={fetchAllData}
               onGoPay={() => setActiveTab("pay")}
@@ -310,6 +317,7 @@ export default function App() {
               members={members}
               payments={payments}
               expenses={expenses}
+              otherIncomes={otherIncomes}
             />
           )}
 
@@ -320,12 +328,13 @@ export default function App() {
               members={members}
               payments={payments}
               expenses={expenses}
+              otherIncomes={otherIncomes}
               onRefresh={fetchAllData}
             />
           )}
         </main>
 
-        {/* Bottom Navigation Putih Minimalis (Finora Style) */}
+        {/* Bottom Navigation Putih Minimalis */}
         <div className="fixed bottom-0 left-0 right-0 flex justify-center z-30 pointer-events-none">
           <nav className="pointer-events-auto w-full max-w-md bg-white/95 backdrop-blur-xl border-t border-slate-200/70 px-3 pt-2 pb-3 flex justify-around shadow-[0_-8px_30px_rgba(4,57,44,0.06)]">
             {navItems.map((item) => {

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { formatRp, formatPeriodLabel } from '../lib/helpers'
 import {
   ArrowDownLeft,
@@ -11,6 +12,7 @@ import {
   Tag,
   Wallet,
   Receipt,
+  Coins,
 } from 'lucide-react'
 
 const getCategoryIcon = (category) => {
@@ -26,7 +28,7 @@ const getCategoryIcon = (category) => {
   }
 }
 
-export default function HistoryTab({ members, payments, expenses }) {
+export default function HistoryTab({ members, payments, expenses, otherIncomes = [] }) {
   const [filter, setFilter] = useState('all') // all | in | out
   const [previewImg, setPreviewImg] = useState(null)
 
@@ -44,6 +46,12 @@ export default function HistoryTab({ members, payments, expenses }) {
       kasIn += k
       happyIn += h
     }
+  }
+
+  for (const inc of otherIncomes) {
+    const amt = Number(inc.amount || 0)
+    if (inc.fund_type === 'happy') happyIn += amt
+    else kasIn += amt
   }
   const totalIn = kasIn + happyIn
 
@@ -66,20 +74,38 @@ export default function HistoryTab({ members, payments, expenses }) {
     return {
       id: `in-${p.id}`,
       type: 'in',
+      kind: 'payment',
       category: 'Iuran',
       fundBadge: k > 0 && h > 0 ? 'Kas + Happy' : h > 0 ? 'Happy' : 'Kas',
       fundTone: h > 0 && k === 0 ? 'happy' : 'kas',
       title: memberMap[p.user_id]?.full_name || 'Anggota',
-      subtitle: `${formatPeriodLabel(p.period)} • ${fundLabel}`,
+      subtitle: `${formatPeriodLabel(p.period)} • ${fundLabel}${p.note ? ` • ${p.note}` : ''}`,
       amount: Number(p.amount),
       date: p.updated_at || p.created_at,
       imageUrl: p.proof_url,
     }
   })
 
+  const otherIncomeItems = otherIncomes.map((inc) => ({
+    id: `other-${inc.id}`,
+    type: 'in',
+    kind: 'other',
+    category: 'Tambahan',
+    fundBadge: inc.fund_type === 'happy' ? 'Happy' : 'Kas',
+    fundTone: inc.fund_type === 'happy' ? 'happy' : 'kas',
+    title: inc.title,
+    subtitle: `Pemasukan Lain • ${inc.fund_type === 'happy' ? 'Dana Happy' : 'Kas'}${
+      inc.note ? ` • ${inc.note}` : ''
+    }`,
+    amount: Number(inc.amount),
+    date: inc.income_date || inc.created_at,
+    imageUrl: inc.receipt_url,
+  }))
+
   const expenseItems = expenses.map((e) => ({
     id: `out-${e.id}`,
     type: 'out',
+    kind: 'expense',
     category: e.category,
     fundBadge: e.fund_type === 'happy' ? 'Happy' : 'Kas',
     fundTone: e.fund_type === 'happy' ? 'happy' : 'kas',
@@ -90,7 +116,7 @@ export default function HistoryTab({ members, payments, expenses }) {
     imageUrl: e.receipt_url,
   }))
 
-  const allItems = [...incomeItems, ...expenseItems]
+  const allItems = [...incomeItems, ...otherIncomeItems, ...expenseItems]
     .sort((a, b) => new Date(b.date) - new Date(a.date))
     .filter((item) => (filter === 'all' ? true : item.type === filter))
 
@@ -155,7 +181,12 @@ export default function HistoryTab({ members, payments, expenses }) {
           </div>
         ) : (
           allItems.map((item) => {
-            const Icon = item.type === 'in' ? Wallet : getCategoryIcon(item.category)
+            const Icon =
+              item.kind === 'other'
+                ? Coins
+                : item.type === 'in'
+                ? Wallet
+                : getCategoryIcon(item.category)
             return (
               <div
                 key={item.id}
@@ -164,7 +195,9 @@ export default function HistoryTab({ members, payments, expenses }) {
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
                     className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
-                      item.type === 'in'
+                      item.kind === 'other'
+                        ? 'bg-teal-50 text-teal-700'
+                        : item.type === 'in'
                         ? 'bg-[#e8f5f1] text-[#0b6b52]'
                         : 'bg-rose-50 text-rose-600'
                     }`}
@@ -221,32 +254,34 @@ export default function HistoryTab({ members, payments, expenses }) {
       </div>
 
       {/* Modal Preview Gambar */}
-      {previewImg && (
-        <div
-          onClick={() => setPreviewImg(null)}
-          className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-center justify-center p-4"
-        >
+      {previewImg &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl p-3.5 max-w-sm w-full space-y-2.5 shadow-2xl animate-scale-in"
+            onClick={() => setPreviewImg(null)}
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs z-50 flex items-center justify-center p-4"
           >
-            <div className="flex items-center justify-between px-1">
-              <span className="text-sm font-extrabold text-slate-900">Lampiran Bukti</span>
-              <button
-                onClick={() => setPreviewImg(null)}
-                className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl p-3.5 max-w-sm w-full space-y-2.5 shadow-2xl animate-scale-in"
+            >
+              <div className="flex items-center justify-between px-1">
+                <span className="text-sm font-extrabold text-slate-900">Lampiran Bukti</span>
+                <button
+                  onClick={() => setPreviewImg(null)}
+                  className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <img
+                src={previewImg}
+                alt="Bukti Transaksi"
+                className="w-full max-h-[70dvh] object-contain rounded-2xl bg-slate-50"
+              />
             </div>
-            <img
-              src={previewImg}
-              alt="Bukti Transaksi"
-              className="w-full max-h-[70vh] object-contain rounded-2xl bg-slate-50"
-            />
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }
