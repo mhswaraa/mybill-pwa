@@ -58,29 +58,34 @@ export default function App() {
 
   const fetchAllData = useCallback(async () => {
     setRefreshing(true);
-    const [setRes, memRes, payRes, expRes, otherRes, arrearRes] =
+    const minSpin = new Promise((resolve) => setTimeout(resolve, 600));
+
+    const [[setRes, memRes, payRes, expRes, otherRes, arrearRes]] =
       await Promise.all([
-        supabase.from("app_settings").select("*").eq("id", 1).single(),
-        supabase
-          .from("profiles")
-          .select("*")
-          .order("full_name", { ascending: true }),
-        supabase
-          .from("payments")
-          .select("*")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("expenses")
-          .select("*")
-          .order("expense_date", { ascending: false }),
-        supabase
-          .from("other_incomes")
-          .select("*")
-          .order("income_date", { ascending: false }),
-        supabase
-          .from("manual_arrears")
-          .select("*")
-          .order("period", { ascending: true }),
+        Promise.all([
+          supabase.from("app_settings").select("*").eq("id", 1).single(),
+          supabase
+            .from("profiles")
+            .select("*")
+            .order("full_name", { ascending: true }),
+          supabase
+            .from("payments")
+            .select("*")
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("expenses")
+            .select("*")
+            .order("expense_date", { ascending: false }),
+          supabase
+            .from("other_incomes")
+            .select("*")
+            .order("income_date", { ascending: false }),
+          supabase
+            .from("manual_arrears")
+            .select("*")
+            .order("period", { ascending: true }),
+        ]),
+        minSpin,
       ]);
 
     if (setRes.data) setSettings(setRes.data);
@@ -278,13 +283,6 @@ export default function App() {
                 />
               </button>
               <button
-                onClick={() => setShowPassModal(true)}
-                className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 active:scale-95 text-slate-600 transition"
-                title="Ganti Password"
-              >
-                <KeyRound className="w-4 h-4" />
-              </button>
-              <button
                 onClick={handleLogout}
                 className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-600 transition"
                 title="Keluar"
@@ -335,6 +333,7 @@ export default function App() {
 
           {activeTab === "history" && (
             <HistoryTab
+              profile={profile}
               members={members}
               payments={payments}
               expenses={expenses}

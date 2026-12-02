@@ -29,11 +29,18 @@ const getCategoryIcon = (category) => {
   }
 }
 
-export default function HistoryTab({ members, payments, expenses, otherIncomes = [] }) {
+export default function HistoryTab({
+  profile,
+  members,
+  payments,
+  expenses,
+  otherIncomes = [],
+}) {
   const [filter, setFilter] = useState('all') // all | in | out
   const [monthFilter, setMonthFilter] = useState('') // '' = Semua Bulan | 'YYYY-MM'
   const [previewImg, setPreviewImg] = useState(null)
 
+  const isAdmin = profile?.role === 'admin'
   const memberMap = Object.fromEntries(members.map((m) => [m.id, m]))
 
   const getPaymentMonth = (p) =>
@@ -94,6 +101,8 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
     if (k > 0 && h > 0) fundLabel = `Kas ${formatRp(k)} • Happy ${formatRp(h)}`
     else if (h > 0 && k === 0) fundLabel = 'Dana Happy'
 
+    const canViewProof = isAdmin || p.user_id === profile?.id
+
     return {
       id: `in-${p.id}`,
       type: 'in',
@@ -105,7 +114,7 @@ export default function HistoryTab({ members, payments, expenses, otherIncomes =
       subtitle: `${formatPeriodLabel(p.period)} • ${fundLabel}${p.note ? ` • ${p.note}` : ''}`,
       amount: Number(p.amount),
       date: p.updated_at || p.created_at,
-      imageUrl: p.proof_url,
+      imageUrl: canViewProof ? p.proof_url : null,
     }
   })
 

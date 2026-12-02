@@ -300,13 +300,84 @@ export const getMemberArrears = (
   }
 }
 
+const compressImage = (file, maxDimension = 1080, quality = 0.72) =>
+  new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file)
+    const img = new Image()
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+
+      let { width, height } = img
+      if (width > maxDimension || height > maxDimension) {
+        if (width >= height) {
+          height = Math.round((height * maxDimension) / width)
+          width = maxDimension
+        } else {
+          width = Math.round((width * maxDimension) / height)
+          height = maxDimension
+        }
+      }
+
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return resolve(file)
+
+      // Isi background putih agar PNG transparan tidak berubah jadi hitam saat dikonversi ke JPG
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, width, height)
+      ctx.drawImage(img, 0, 0, width, height)
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) return resolve(file)
+          const compressed = new File([blob], 'bukti.jpg', {
+            type: 'image/jpeg',
+            lastModified: Date.now(),
+          })
+          resolve(compressed)
+        },
+        'image/jpeg',
+        quality
+      )
+    }
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      resolve(file)
+    }
+
+    img.src = objectUrl
+  })
+
 export const uploadBukti = async (file, folder = 'payments') => {
-  const ext = file.name.split('.').pop()
+  let fileToUpload = file
+
+  // Kompres bukti bayar & nota jika > 150 KB; biarkan QRIS tetap tajam tanpa kompresi
+  const shouldCompress =
+    folder !== 'qris' &&
+    file?.type?.startsWith('image/') &&
+    file.size > 150 * 1024
+
+  if (shouldCompress) {
+    fileToUpload = await compressImage(file)
+  }
+
+  const ext =
+    fileToUpload.type === 'image/jpeg'
+      ? 'jpg'
+      : fileToUpload.name.split('.').pop() || 'png'
   const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
 
   const { error } = await supabase.storage
     .from('kas-bukti')
-    .upload(fileName, file, { upsert: false })
+    .upload(fileName, fileToUpload, {
+      upsert: false,
+      contentType: fileToUpload.type || undefined,
+    })
 
   if (error) throw error
 

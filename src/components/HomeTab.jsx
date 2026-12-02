@@ -258,9 +258,7 @@ export default function HomeTab({
       onClick: onRefresh,
       spin: refreshing,
     },
-    onGoAdmin
-      ? { label: "Admin", icon: ShieldCheck, onClick: onGoAdmin }
-      : { label: "Sandi", icon: KeyRound, onClick: onOpenPass },
+    { label: "Sandi", icon: KeyRound, onClick: onOpenPass },
   ];
 
   const inputClass =
