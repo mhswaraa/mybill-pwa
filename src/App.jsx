@@ -3,6 +3,7 @@ import { supabase } from "./lib/supabase";
 import Login from "./components/Login";
 import HomeTab from "./components/HomeTab";
 import PayTab from "./components/PayTab";
+import SavingsTab from "./components/SavingsTab";
 import HistoryTab from "./components/HistoryTab";
 import AdminTab from "./components/AdminTab";
 import ChangePasswordModal from "./components/ChangePasswordModal";
@@ -17,6 +18,7 @@ import {
 import {
   Home,
   QrCode,
+  PiggyBank,
   Receipt,
   ShieldCheck,
   LogOut,
@@ -203,6 +205,7 @@ export default function App() {
   const navItems = [
     { id: "home", label: "Beranda", icon: Home },
     { id: "pay", label: "Bayar", icon: QrCode },
+    { id: "savings", label: "Tabungan", icon: PiggyBank },
     { id: "history", label: "Riwayat", icon: Receipt },
     ...(isAdmin
       ? [
@@ -322,6 +325,14 @@ export default function App() {
             />
           )}
 
+          {activeTab === "savings" && (
+            <SavingsTab
+              profile={profile}
+              settings={settings}
+              onGoHome={() => setActiveTab("home")}
+            />
+          )}
+
           {activeTab === "history" && (
             <HistoryTab
               members={members}
@@ -347,7 +358,7 @@ export default function App() {
 
         {/* Bottom Navigation Putih Minimalis */}
         <div className="fixed bottom-0 left-0 right-0 flex justify-center z-30 pointer-events-none">
-          <nav className="pointer-events-auto w-full max-w-md bg-white/95 backdrop-blur-xl border-t border-slate-200/70 px-3 pt-2 pb-3 flex justify-around shadow-[0_-8px_30px_rgba(4,57,44,0.06)]">
+          <nav className="pointer-events-auto w-full max-w-md bg-white/95 backdrop-blur-xl border-t border-slate-200/70 px-2 pt-2 pb-3 flex justify-around shadow-[0_-8px_30px_rgba(4,57,44,0.06)]">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -355,14 +366,14 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`relative flex-1 flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-all duration-200 active:scale-95 ${
+                  className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-all duration-200 active:scale-95 ${
                     active
                       ? "text-[#0b6b52]"
                       : "text-slate-400 hover:text-slate-600"
                   }`}
                 >
                   <div
-                    className={`px-3.5 py-1 rounded-full transition-all duration-200 ${
+                    className={`relative px-3 py-1 rounded-full transition-all duration-200 ${
                       active ? "bg-[#e8f5f1]" : "bg-transparent"
                     }`}
                   >
@@ -371,14 +382,14 @@ export default function App() {
                         active ? "scale-105 stroke-[2.3]" : "stroke-[1.9]"
                       }`}
                     />
+                    {item.badge > 0 && (
+                      <span className="absolute -top-1 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+                        {item.badge}
+                      </span>
+                    )}
                   </div>
-                  {item.badge > 0 && (
-                    <span className="absolute top-1 right-5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
-                      {item.badge}
-                    </span>
-                  )}
                   <span
-                    className={`text-[11px] ${
+                    className={`text-[10.5px] truncate ${
                       active ? "font-bold text-[#0b6b52]" : "font-medium"
                     }`}
                   >

@@ -374,7 +374,6 @@ export default function PayTab({
                         }`}
                       >
                         {formatPeriodLabel(d.period)}
-                        {d.isManual ? ' • Manual' : ''}
                       </button>
                     )
                   })}

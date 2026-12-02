@@ -55,13 +55,13 @@ export default function HomeTab({
   const [search, setSearch] = useState("");
   const [hideBalance, setHideBalance] = useState(false);
 
-  // State Pop-up Detail Tunggakan
+  // State Pop-up Detail & Input Tunggakan
   const [selectedMemberId, setSelectedMemberId] = useState(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickMonth, setQuickMonth] = useState("");
   const [quickKas, setQuickKas] = useState("");
   const [quickHappy, setQuickHappy] = useState("");
-  const [quickNote, setQuickNote] = useState("Tunggakan sebelum cut-off");
+  const [quickNote, setQuickNote] = useState("");
   const [popupBusy, setPopupBusy] = useState(false);
   const [popupMsg, setPopupMsg] = useState({ type: "", text: "" });
 
@@ -153,7 +153,7 @@ export default function HomeTab({
     );
     setQuickKas(String(fee.kasFee));
     setQuickHappy(String(fee.happyFee));
-    setQuickNote("Tunggakan sebelum cut-off");
+    setQuickNote("");
     setPopupMsg({ type: "", text: "" });
   };
 
@@ -198,7 +198,7 @@ export default function HomeTab({
           kas_amount: kVal,
           happy_amount: hVal,
           amount: kVal + hVal,
-          note: quickNote.trim() || "Tunggakan manual",
+          note: quickNote.trim() || null,
           created_by: profile.id,
         },
         { onConflict: "user_id,period" },
@@ -207,6 +207,7 @@ export default function HomeTab({
       if (error) throw error;
 
       setShowQuickAdd(false);
+      setQuickNote("");
       setPopupMsg({
         type: "success",
         text: `Tunggakan ${formatPeriodLabel(quickMonth)} ditambahkan.`,
@@ -215,7 +216,7 @@ export default function HomeTab({
     } catch (err) {
       setPopupMsg({
         type: "error",
-        text: err.message || "Gagal menambah tunggakan manual.",
+        text: err.message || "Gagal menambah tunggakan.",
       });
     } finally {
       setPopupBusy(false);
@@ -224,7 +225,7 @@ export default function HomeTab({
 
   const handleDeleteManualFromPopup = async (manualId, periodLabel) => {
     if (!manualId) return;
-    if (!confirm(`Hapus tunggakan manual bulan ${periodLabel}?`)) return;
+    if (!confirm(`Hapus tunggakan bulan ${periodLabel}?`)) return;
     setPopupBusy(true);
     setPopupMsg({ type: "", text: "" });
     try {
@@ -611,7 +612,7 @@ export default function HomeTab({
         </div>
       </div>
 
-      {/* Modal Pop-up Detail Tunggakan Karyawan */}
+      {/* Modal Pop-up Detail & Input Tunggakan Karyawan */}
       {selectedMember &&
         createPortal(
           <div
@@ -722,7 +723,7 @@ export default function HomeTab({
                 </div>
               )}
 
-              {/* Rincian Bulan Menunggak */}
+              {/* Rincian Bulan Menunggak (Tanpa Badge Manual) */}
               {selectedMember.arrears.unpaidDetails.length > 0 ? (
                 <div className="space-y-2">
                   <p className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
@@ -736,16 +737,9 @@ export default function HomeTab({
                         className="px-3.5 py-2.5 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-extrabold text-slate-800">
-                              {formatPeriodLabel(item.period)}
-                            </span>
-                            {item.isManual && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800">
-                                Manual
-                              </span>
-                            )}
-                          </div>
+                          <span className="text-xs font-extrabold text-slate-800 block">
+                            {formatPeriodLabel(item.period)}
+                          </span>
                           <p className="text-[11px] text-slate-400 truncate mt-0.5">
                             Kas {formatRp(item.kasFee)} • Happy{" "}
                             {formatRp(item.happyFee)}
@@ -768,7 +762,7 @@ export default function HomeTab({
                                 )
                               }
                               className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
-                              title="Hapus tunggakan manual"
+                              title="Hapus tunggakan"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -805,16 +799,9 @@ export default function HomeTab({
                         key={item.period}
                         className="px-3.5 py-2.5 flex items-center justify-between gap-2"
                       >
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-800">
-                            {formatPeriodLabel(item.period)}
-                          </span>
-                          {item.isManual && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800">
-                              Manual
-                            </span>
-                          )}
-                        </div>
+                        <span className="text-xs font-bold text-slate-800">
+                          {formatPeriodLabel(item.period)}
+                        </span>
                         <span className="text-xs font-extrabold text-amber-700">
                           {formatRp(item.amount)}
                         </span>
@@ -824,14 +811,14 @@ export default function HomeTab({
                 </div>
               )}
 
-              {/* Form Cepat Input Tunggakan Manual Khusus Admin */}
+              {/* Form Input Tunggakan Khusus Admin */}
               {isAdmin && showQuickAdd && (
                 <form
                   onSubmit={handleQuickAddManual}
                   className="p-3.5 rounded-2xl bg-[#f7faf9] border border-[#c8eadc] space-y-2.5 animate-fade-up"
                 >
                   <p className="text-xs font-extrabold text-[#04392c]">
-                    Tambah Tunggakan Manual
+                    Tambah Tunggakan
                   </p>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -926,7 +913,7 @@ export default function HomeTab({
                     className="w-full py-2.5 rounded-full bg-[#e8f5f1] hover:bg-[#d7efe8] text-[#0b6b52] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
                   >
                     <Plus className="w-4 h-4" />
-                    Tambah Tunggakan Manual
+                    Tambah Tunggakan
                   </button>
                 )}
 
