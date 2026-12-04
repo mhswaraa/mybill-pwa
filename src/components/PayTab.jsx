@@ -67,6 +67,17 @@ export default function PayTab({
 
   const activeAmount = payType === 'monthly' ? totalFee : Number(incidentalAmount || 0)
 
+  // Cek apakah periode bulanan ini sudah lunas atau sedang menunggu verifikasi
+  const existingMonthlyPayment =
+    payType === 'monthly'
+      ? payments.find(
+          (p) =>
+            p.user_id === profile.id &&
+            p.period === period &&
+            p.status !== 'rejected'
+        )
+      : null
+
   const handleCopy = (text, key) => {
     if (!text) return
     navigator.clipboard.writeText(String(text))
@@ -105,6 +116,17 @@ export default function PayTab({
   const handleSubmit = async (e) => {
     e.preventDefault()
     setMessage({ type: '', text: '' })
+
+    if (existingMonthlyPayment) {
+      setMessage({
+        type: 'error',
+        text:
+          existingMonthlyPayment.status === 'approved'
+            ? `Iuran ${formatPeriodLabel(period)} sudah lunas.`
+            : `Bukti ${formatPeriodLabel(period)} sudah dikirim dan sedang menunggu verifikasi.`,
+      })
+      return
+    }
 
     if (!file) {
       setMessage({ type: 'error', text: 'Lampirkan bukti transfer terlebih dahulu.' })
@@ -152,7 +174,15 @@ export default function PayTab({
       })
       onSuccess?.()
     } catch (err) {
-      setMessage({ type: 'error', text: err.message || 'Gagal mengirim bukti.' })
+      const isDuplicate =
+        err?.code === '23505' ||
+        String(err?.message || '').includes('payments_unique_monthly_active')
+      setMessage({
+        type: 'error',
+        text: isDuplicate
+          ? `Iuran ${formatPeriodLabel(period)} sudah tercatat sebelumnya.`
+          : err.message || 'Gagal mengirim bukti.',
+      })
     } finally {
       setSubmitting(false)
     }
@@ -395,6 +425,27 @@ export default function PayTab({
               />
             </div>
 
+            {existingMonthlyPayment && (
+              <div
+                className={`p-3 rounded-2xl text-xs font-medium flex items-center gap-2 ${
+                  existingMonthlyPayment.status === 'approved'
+                    ? 'bg-[#eef8f4] text-[#04392c] border border-[#c8eadc]'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                }`}
+              >
+                {existingMonthlyPayment.status === 'approved' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0b6b52]" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {existingMonthlyPayment.status === 'approved'
+                    ? `Iuran ${formatPeriodLabel(period)} sudah lunas.`
+                    : `Bukti ${formatPeriodLabel(period)} sudah terkirim (menunggu verifikasi).`}
+                </span>
+              </div>
+            )}
+
             {/* Rincian Nominal Terkunci Sesuai Tarif Karyawan / Tunggakan Manual */}
             <div className="rounded-2xl bg-[#f7faf9] border border-[#c8eadc] p-3.5 space-y-2">
               <div className="flex items-center justify-between">
@@ -535,10 +586,18 @@ export default function PayTab({
 
         <button
           type="submit"
-          disabled={submitting}
-          className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-sm font-bold tracking-wide shadow-lg shadow-[#0b6b52]/25 hover:opacity-95 active:scale-[0.98] transition disabled:opacity-60 flex items-center justify-center gap-2"
+          disabled={submitting || Boolean(existingMonthlyPayment)}
+          className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#04392c] via-[#0b6b52] to-[#14b88a] text-white text-sm font-bold tracking-wide shadow-lg shadow-[#0b6b52]/25 hover:opacity-95 active:scale-[0.98] transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
-          {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Kirim Bukti'}
+          {submitting ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : existingMonthlyPayment?.status === 'approved' ? (
+            'Bulan Ini Sudah Lunas'
+          ) : existingMonthlyPayment?.status === 'pending' ? (
+            'Menunggu Verifikasi'
+          ) : (
+            'Kirim Bukti'
+          )}
         </button>
       </form>
     </div>
